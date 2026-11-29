@@ -17,6 +17,7 @@
   .meta{color:#94a3b8;font-size:12px;margin:6px 0;line-height:1.7;word-break:break-all}
   button{padding:10px 12px;border:none;border-radius:8px;font-weight:700;cursor:pointer}
   .approve{background:#22c55e;color:#fff;margin-right:8px}
+  .approve.armed{background:#facc15;color:#000}
   .reject{background:#ef4444;color:#fff}
   .small{background:#1e293b;color:#fff}
   input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #26314d;background:#0a0f1e;color:#fff;margin-bottom:10px;box-sizing:border-box}
@@ -77,6 +78,15 @@ let cache = {balances:[], withdrawals:[], deposits:[], history:[]};
 let userNames = {};
 let userStatus = {};
 let allUserIds = [];
+function getDepositAmounts(d){
+  let usdt = d.usdt_amount ? Number(d.usdt_amount) : null;
+  let local = d.local_amount ? Number(d.local_amount) : (d.original_amount ? Number(d.original_amount) : null);
+  if(usdt && local) return {local, usdt, isConverted:true};
+  if(usdt && !local) return {local:Number(d.coin_amount), usdt, isConverted:true};
+  if(!usdt && local) return {local, usdt:Number(d.coin_amount), isConverted:true};
+  return {local:Number(d.coin_amount), usdt:Number(d.coin_amount), isConverted:false};
+}
+function fmt(n){return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function showTab(tab, btn){ currentTab = tab; document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active')); btn.classList.add('active'); render(); }
 async function loadAll(){
   let { data, error } = await supabaseClient.rpc('admin_get_all', { p_admin_email: adminEmail });
@@ -85,9 +95,7 @@ async function loadAll(){
   let { data: cryptoW } = await supabaseClient.from('withdrawal_requests').select('*').eq('type','crypto').order('created_at',{ascending:false});
   if(cryptoW && cryptoW.length){
     let existingIds = new Set((cache.withdrawals||[]).map(x=>String(x.id)));
-    cryptoW.forEach(c=>{
-      if(!existingIds.has(String(c.id))) cache.withdrawals.push(c);
-    });
+    cryptoW.forEach(c=>{ if(!existingIds.has(String(c.id))) cache.withdrawals.push(c); });
   }
   try {
     let { data: prof } = await supabaseClient.from('profiles').select('*');
@@ -114,7 +122,7 @@ async function loadAll(){
     if(prof2) prof2.forEach(p=>{ let uid = p.user_id || p.id; if(uid) idSet.add(uid); });
   } catch(e){}
   try {
-    let { data: logs } = await supabaseClient.from('login_logs').select('user_id,email').order('created_at',{ascending:false}).limit(200);
+    let { data: logs } = await supabaseClient.from('login_logs').select('*').order('created_at',{ascending:false}).limit(200);
     if(logs) logs.forEach(l=>{ if(l.user_id) idSet.add(l.user_id); if(l.user_id && l.email && !userNames[l.user_id]) userNames[l.user_id] = l.email; });
   } catch(e){}
   allUserIds = [...idSet].filter(uid => userStatus[uid] !== 'deleted');
@@ -150,7 +158,12 @@ function loadDeposits(){
   let data = cache.deposits||[];
   let el = document.getElementById('content');
   if(!data.length) return el.innerHTML='<p style="color:#94a3b8">No deposits yet</p>';
-  el.innerHTML = data.map(d=>`<div class="card"><b>${d.coin_amount} ${d.local_currency||d.coin||'USDT'} = $${d.coin_amount} USDT • <span style="color:${d.status==='pending'?'#facc15':d.status==='approved'?'#22c55e':'#ef4444'}">${(d.status||'').toUpperCase()}</span></b><div class="meta">User: ${d.user_id}<br>To: ${d.account_type||'funding'} • Bank: ${d.bank_name||'-'} • Method: ${d.method||d.local_currency||'-'}<br>${new Date(d.created_at).toLocaleString()}<br>${d.reject_reason? 'Reason: '+d.reject_reason:''}</div>${d.status==='pending'? `<input id="rd-${d.id}" class="reason" placeholder="Rejection reason"><button class="approve" onclick="approveD(${d.id},this)">Approve + Add Balance</button><button class="reject" onclick="rejectD(${d.id})">Reject</button>` : ''}</div>`).join('');
+  el.innerHTML = data.map(d=>{
+    let a = getDepositAmounts(d);
+    let warn = !a.isConverted ? '<br><span style="color:#f59e0b">⚠️ Old deposit - no USDT saved. Verify rate before approve!</span>' : '';
+    let rateLine = d.usdt_rate ? `<br>Rate: 1 USDT ≈ ${fmt(d.usdt_rate)} ${d.local_currency||'USDT'}` : '';
+    return `<div class="card"><b>${fmt(a.local)} ${d.local_currency||d.coin||'USDT'} = $${fmt(a.usdt)} USDT • <span style="color:${d.status==='pending'?'#facc15':d.status==='approved'?'#22c55e':'#ef4444'}">${(d.status||'').toUpperCase()}</span></b><div class="meta">User: ${d.user_id}<br>To: ${d.account_type||'funding'} • Bank: ${d.bank_name||'-'} • Method: ${d.method||d.local_currency||'-'}${rateLine}<br>${new Date(d.created_at).toLocaleString()}<br>${d.reject_reason? 'Reason: '+d.reject_reason:''}${warn}</div>${d.status==='pending'? `<input id="rd-${d.id}" class="reason" placeholder="Rejection reason"><button class="approve" onclick="approveD('${d.id}',this)">Approve + Add $${fmt(a.usdt)}</button><button class="reject" onclick="rejectD('${d.id}')">Reject</button>` : ''}</div>`;
+  }).join('');
 }
 function loadUsers(){
   let el = document.getElementById('content');
@@ -181,7 +194,7 @@ async function loadLogins(){
   el.innerHTML = data.map(l=>`<div class="card"><b>${l.email || '-'}</b><div class="meta">IP: ${l.ip_address || '-'}<br>Country: ${l.country || '-'} ${l.country_code ? '('+l.country_code+')' : ''} • City: ${l.city || '-'}<br>User: ${l.user_id || '-'}<br>${new Date(l.created_at).toLocaleString()}<br>${l.device ? 'Device: '+l.device : ''}</div><button class="small" onclick="copyText('${l.ip_address || ''}')">Copy IP</button></div>`).join('');
 }
 function loadAdjust(){
-  document.getElementById('content').innerHTML=`<div class="card"><h3 style="margin:0 0 12px">Give Money to User</h3><input id="adjUser" placeholder="User ID (copy from Users tab)"><select id="adjAccount"><option value="funding">Funding</option><option value="trading">Trading</option></select><input id="adjAmount" type="number" placeholder="Amount in USDT e.g. 200"><label style="color:#94a3b8;font-size:12px;display:block;margin-bottom:6px;">Description - TYPE ANYTHING HERE (user will see this in History). Ignored for Deposit.</label><textarea id="adjDesc" placeholder="e.g. Welcome Bonus - New User Reward"></textarea><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn-deposit" style="width:100%" onclick="doAdjust('deposit')">Add Deposit</button><button class="btn-reward" style="width:100%" onclick="doAdjust('reward')">Give Reward</button><button class="btn-subtract" style="width:100%" onclick="doAdjust('subtract')">Subtract Balance</button></div><p style="color:#94a3b8;font-size:12px">Deposit = Balance up, P&L stays 0. Reward = Balance up, P&L goes up + History shows your description. Subtract = Balance down, never below $0.</p></div>`;
+  document.getElementById('content').innerHTML=`<div class="card"><h3 style="margin:0 0 12px">Give Money to User</h3><input id="adjUser" placeholder="User ID (copy from Users tab)"><select id="adjAccount"><option value="funding">Funding</option><option value="trading">Trading</option></select><input id="adjAmount" type="number" placeholder="Amount in USDT e.g. 200"><label style="color:#94a3b8;font-size:12px;display:block;margin-bottom:6px;">HEADING - User go see this as Title. e.g. New User Reward / Bot Profit</label><input id="adjTitle" placeholder="e.g. New User Reward"><label style="color:#94a3b8;font-size:12px;display:block;margin-bottom:6px;">MESSAGE - User go see this below the Title. e.g. This is your reward for being a new user</label><textarea id="adjDesc" placeholder="e.g. This is your reward for being a new user"></textarea><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn-deposit" style="width:100%" onclick="doAdjust('deposit')">Add Deposit</button><button class="btn-reward" style="width:100%" onclick="doAdjust('reward')">Give Reward</button><button class="btn-subtract" style="width:100%" onclick="doAdjust('subtract')">Subtract Balance</button></div><p style="color:#94a3b8;font-size:12px">Deposit = Balance up, P&L stays 0. Reward = Balance up, P&L goes up + History shows your Heading + Message. Subtract = Balance down, never below $0.</p></div>`;
 }
 async function loadNotifications(){
   let el = document.getElementById('content');
@@ -253,7 +266,8 @@ async function approveW(id, btn){
   if(btn){ btn.disabled=true; btn.textContent='Processing...'; }
   let req = (cache.withdrawals||[]).find(x=>String(x.id)===String(id));
   if(req && req.type==='crypto'){
-    let { data: row } = await supabaseClient.from('balances').select('*').eq('user_id', req.user_id).eq('coin','USDT').eq('account_type', req.account_type).single();
+    let { data: rows } = await supabaseClient.from('balances').select('*').eq('user_id', req.user_id).eq('coin','USDT');
+    let row = (rows||[]).find(r=>String(r.account_type).toLowerCase()===String(req.account_type).toLowerCase());
     let currentBal = row ? Number(row.amount || 0) : 0;
     let withdrawAmt = Number(req.amount || 0);
     if(withdrawAmt > currentBal){
@@ -267,14 +281,20 @@ async function approveW(id, btn){
       type: 'withdraw',
       title: 'Withdrawal - ' + req.amount + ' USDT',
       note: 'Withdrawal - ' + req.amount + ' USDT • From ' + req.account_type + ' • ' + req.chain,
-      amount: Number(req.amount),
+      amount: -Math.abs(Number(req.amount)),
       status: 'completed'
+    }]);
+    await supabaseClient.from('history').insert([{
+      user_id: req.user_id,
+      title: 'Withdrawal - ' + req.amount + ' USDT',
+      detail: 'Withdrawal - ' + req.amount + ' USDT • From ' + req.account_type + ' • ' + req.chain,
+      amount: -Math.abs(Number(req.amount))
     }]);
     let { error: e2 } = await supabaseClient.from('withdrawal_requests').update({ status: 'approved' }).eq('id', id);
     if(e2){ showMsg('Approve failed: ' + e2.message, true); loadAll(); return; }
     showMsg('Crypto Withdrawal approved ✓'); loadAll(); return;
   }
-  let { data, error } = await supabaseClient.rpc('admin_approve_withdrawal', { p_id: id, p_admin_email: adminEmail });
+  let { data, error } = await supabaseClient.rpc('admin_approve_withdrawal', { p_id: String(id), p_admin_email: adminEmail });
   if(!error && data==='ok'){
     await supabaseClient.from('withdrawal_requests').update({ status: 'approved' }).eq('id', id);
     showMsg('Withdrawal approved ✓'); loadAll(); return;
@@ -283,6 +303,7 @@ async function approveW(id, btn){
 }
 async function rejectW(id){
   let input = document.getElementById('r-'+id);
+  if(!input) return showMsg('Cannot find reason box', true);
   if(input.style.display!=='block'){ input.style.display='block'; input.focus(); return; }
   let reason = input.value.trim(); if(!reason) return showMsg('Type reason first', true);
   let req = (cache.withdrawals||[]).find(x=>String(x.id)===String(id));
@@ -291,7 +312,7 @@ async function rejectW(id){
     if(e2) return showMsg('Reject failed: ' + e2.message, true);
     showMsg('Crypto Withdrawal rejected'); loadAll(); return;
   }
-  let { data, error } = await supabaseClient.rpc('admin_reject_withdrawal', { p_id: id, p_admin_email: adminEmail, p_reason: reason });
+  let { data, error } = await supabaseClient.rpc('admin_reject_withdrawal', { p_id: String(id), p_admin_email: adminEmail, p_reason: reason });
   if(!error && data==='ok'){
     await supabaseClient.from('withdrawal_requests').update({ status: 'rejected', rejection_reason: reason }).eq('id', id);
     showMsg('Withdrawal rejected'); loadAll(); return;
@@ -300,16 +321,34 @@ async function rejectW(id){
   showMsg('Withdrawal rejected'); loadAll();
 }
 async function approveD(id, btn){
+  const pid = String(id);
+  const d = (cache.deposits||[]).find(x=>String(x.id)===pid);
+  const a = d ? getDepositAmounts(d) : {usdt:0, local:0};
+  if(btn && !btn.dataset.armed){
+    btn.dataset.armed = '1';
+    btn.classList.add('armed');
+    btn.textContent = 'Tap again to confirm $' + fmt(a.usdt);
+    showMsg('Tap Approve again to credit $' + fmt(a.usdt) + ' USDT');
+    setTimeout(()=>{ if(btn && btn.dataset.armed){ delete btn.dataset.armed; btn.classList.remove('armed'); btn.textContent = 'Approve + Add $' + fmt(a.usdt); } }, 5000);
+    return;
+  }
   if(btn){ btn.disabled=true; btn.textContent='Processing...'; }
-  let { data, error } = await supabaseClient.rpc('admin_approve_deposit', { p_id: id, p_admin_email: adminEmail });
-  if(error || data!=='ok'){ showMsg('Approve failed: '+(error?.message||data), true); loadAll(); return; }
-  showMsg('Deposit approved + Balance added ✓'); loadAll();
+  try{
+    showMsg('Approving ID ' + pid + '...');
+    let { data, error } = await supabaseClient.rpc('admin_approve_deposit', { p_id: pid, p_admin_email: adminEmail });
+    if(error || data!=='ok'){ showMsg('Approve failed: '+(error?.message||data), true); loadAll(); return; }
+    showMsg('Deposit approved + Balance added ✓'); loadAll();
+  }catch(e){
+    showMsg('Approve failed: '+(e?.message||e), true);
+    if(btn){btn.disabled=false; btn.textContent='Approve + Add $' + fmt(a.usdt);}
+  }
 }
 async function rejectD(id){
   let input = document.getElementById('rd-'+id);
+  if(!input) return showMsg('Cannot find reason box', true);
   if(input.style.display!=='block'){ input.style.display='block'; input.focus(); return; }
   let reason = input.value.trim(); if(!reason) return showMsg('Type reason first', true);
-  let { data, error } = await supabaseClient.rpc('admin_reject_deposit', { p_id: id, p_admin_email: adminEmail, p_reason: reason });
+  let { data, error } = await supabaseClient.rpc('admin_reject_deposit', { p_id: String(id), p_admin_email: adminEmail, p_reason: reason });
   if(error || data!=='ok') return showMsg('Reject failed: '+(error?.message||data), true);
   showMsg('Deposit rejected'); loadAll();
 }
@@ -317,30 +356,30 @@ async function doAdjust(mode){
   let uid=document.getElementById('adjUser').value.trim();
   let acc=document.getElementById('adjAccount').value;
   let amt=Number(document.getElementById('adjAmount').value);
-  let typedDesc=document.getElementById('adjDesc').value.trim();
+  let title=document.getElementById('adjTitle').value.trim();
+  let detail=document.getElementById('adjDesc').value.trim();
   if(!uid||!amt) return showMsg('Fill User ID and Amount', true);
   if(amt <= 0) return showMsg('Amount must be more than 0', true);
   if(mode==='subtract'){
     let currentBal = 0;
-    (cache.balances||[]).forEach(b=>{ if(String(b.user_id)===String(uid) && String(b.account_type)===String(acc)) currentBal += Number(b.amount||0); });
+    (cache.balances||[]).forEach(b=>{ if(String(b.user_id)===String(uid) && String(b.account_type).toLowerCase()===String(acc).toLowerCase()) currentBal += Number(b.amount||0); });
     if(currentBal === 0){
-      let { data: rows } = await supabaseClient.from('balances').select('*').eq('user_id', uid).eq('coin','USDT').eq('account_type', acc);
-      if(rows) rows.forEach(r=>{ currentBal += Number(r.amount||0); });
+      let { data: rows } = await supabaseClient.from('balances').select('*').eq('user_id', uid).eq('coin','USDT');
+      if(rows) rows.forEach(r=>{ if(String(r.account_type).toLowerCase()===String(acc).toLowerCase()) currentBal += Number(r.amount||0); });
     }
-    if(amt > currentBal){
-      return showMsg('Cannot subtract $' + amt.toFixed(2) + '. User balance is only $' + currentBal.toFixed(2), true);
-    }
+    if(amt > currentBal) return showMsg('Cannot subtract $' + amt.toFixed(2) + '. User balance is only $' + currentBal.toFixed(2), true);
     let newBal = currentBal - amt;
-    let { data, error } = await supabaseClient.rpc('admin_adjust_balance', { p_uid: uid, p_admin_email: adminEmail, p_mode: 'deposit', p_amt: -Math.abs(amt), p_desc: typedDesc || 'Balance Adjustment - Admin subtract', p_acc: acc });
+    let { data, error } = await supabaseClient.rpc('admin_adjust_balance', { p_uid: uid, p_admin_email: adminEmail, p_mode: 'subtract', p_amt: -Math.abs(amt), p_title: title || 'Balance Adjustment', p_detail: detail || title || 'Balance Adjustment - Admin subtract', p_acc: acc });
     if(error || data!=='ok') return showMsg('Subtract failed: '+(error?.message||data), true);
     showMsg('SUBTRACT $' + amt + ' done ✓ New balance $' + newBal.toFixed(2)); loadAll(); return;
   }
-  let desc = mode==='reward' ? typedDesc : 'Deposit - Admin top-up';
-  if(mode==='reward' && !typedDesc) return showMsg('Type a Description first', true);
-  let { data, error } = await supabaseClient.rpc('admin_adjust_balance', { p_uid: uid, p_admin_email: adminEmail, p_mode: mode, p_amt: amt, p_desc: desc, p_acc: acc });
+  if(!title) title = mode==='reward' ? 'Reward' : 'Deposit - Admin top-up';
+  let { data, error } = await supabaseClient.rpc('admin_adjust_balance', { p_uid: uid, p_admin_email: adminEmail, p_mode: mode, p_amt: amt, p_title: title, p_detail: detail || title, p_acc: acc });
   if(error || data!=='ok') return showMsg('Adjust failed: '+(error?.message||data), true);
   showMsg(mode.toUpperCase() + ' $' + amt + ' sent ✓'); loadAll();
 }
 loadAll();
 </script>
 </body></html>
+
+

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>History - NEXVERA</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  (async function() {
+    try {
+      const _sb = window.supabase.createClient('https://bximlwzpjiypajqcanse.supabase.co', 'sb_publishable_xZOu-PA9_U5izK5wyPnJaA_8cG_pjnV');
+      const { data: { user } } = await _sb.auth.getUser();
+      if (!user) { window.location.href = 'login.html'; }
+    } catch (e) { window.location.href = 'login.html'; }
+  })();
+</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100dvh;background:#000;color:#fff;font-family:Arial,sans-serif}
+.container{max-width:480px;margin:0 auto;padding:16px 16px 24px}
+.top-bar{display:flex;align-items:center;padding:4px 0 10px}
+.back-btn{display:inline-flex;align-items:center;gap:6px;background:#1e293b;color:#fff;text-decoration:none;font-size:14px;font-weight:700;padding:9px 14px;border-radius:10px}
+.page-title{font-size:22px;font-weight:800;margin:14px 0 4px}
+.page-sub{font-size:13px;color:#94a3b8;margin:0 0 16px;line-height:1.5}
+.filters{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.filter-btn{padding:8px 14px;border-radius:20px;border:1px solid #1f2937;background:#111827;color:#94a3b8;font-size:12px;font-weight:700;cursor:pointer}
+.filter-btn.active{background:#facc15;color:#000;border-color:#facc15}
+.history_box{background:#111827;border:1px solid #1f2937;border-radius:16px;overflow:hidden}
+.history-row{display:flex;align-items:center;gap:14px;padding:14px 14px 14px 16px;border-bottom:1px solid #1f2937}
+.history-row:last-child{border-bottom:none}
+.history-icon{width:38px;height:38px;min-width:38px;flex-shrink:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:800}
+.icon-out{background:#3f1d1d;color:#ff6b6b}
+.icon-in{background:#123a2a;color:#4ade80}
+.history-left{flex:1;min-width:0;overflow:hidden}
+.history-title{font-weight:700;font-size:14px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.history-reason{font-size:12px;color:#94a3b8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.history-date{font-size:11px;color:#64748b;margin-top:2px}
+.history-right{text-align:right;white-space:nowrap;flex-shrink:0}
+.history-amount{font-weight:700;font-size:14px}
+.history-status{font-size:11px;margin-top:4px;font-weight:700}
+.empty{padding:30px 16px;text-align:center;color:#94a3b8;font-size:13px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="container">
+<div class="top-bar"><a class="back-btn" href="profile.html">← Back</a></div>
+<h1 class="page-title">History</h1>
+<p class="page-sub">All your deposits, withdrawals and fund movements.</p>
+<div class="filters">
+  <button class="filter-btn active" data-filter="all" onclick="setFilter('all',this)">All</button>
+  <button class="filter-btn" data-filter="successful" onclick="setFilter('successful',this)">Successful</button>
+  <button class="filter-btn" data-filter="pending" onclick="setFilter('pending',this)">Pending</button>
+  <button class="filter-btn" data-filter="failed" onclick="setFilter('failed',this)">Failed</button>
+</div>
+<div class="history_box"><div id="historyList"><p style="text-align:center;color:#888;padding:16px;">Loading history...</p></div></div>
+</div>
+<script>
+const SUPABASE_URL = "https://bximlwzpjiypajqcanse.supabase.co";
+const SUPABASE_KEY = "sb_publishable_xZOu-PA9_U5izK5wyPnJaA_8cG_pjnV";
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let allTxs = [];
+let currentFilter = 'all';
+function setFilter(f, btn){
+  currentFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+  if(btn) btn.classList.add('active');
+  renderHistory();
+}
+function normStatus(s){
+  s = String(s||'completed').toLowerCase();
+  if(s==='approved'||s==='success'||s==='successful'||s==='completed'||s==='complete') return 'successful';
+  if(s==='pending'||s==='awaiting'||s==='processing') return 'pending';
+  if(s==='rejected'||s==='failed'||s==='declined'||s==='cancelled'||s==='canceled') return 'failed';
+  return 'successful';
+}
+function cleanTx(t){
+  const statusKey = normStatus(t.status);
+  const isFailed = statusKey==='failed';
+  const isPending = statusKey==='pending';
+  if(t._kind==='deposit' || t._kind==='withdrawal'){
+    const isOut = t._kind==='withdrawal';
+    const title = isOut ? 'Withdrawal' : 'Deposit';
+    const icon = isOut ? '↑' : '↓';
+    const iconClass = isOut ? 'icon-out' : 'icon-in';
+    let reason = String(t.note||t.detail||t.title||'').trim();
+    if(!reason) reason = isOut ? 'To bank account' : 'To wallet';
+    let statusText='Successful', statusColor='#00D26A';
+    if(isPending){ statusText='Pending'; statusColor='#FFB800'; }
+    if(isFailed){ statusText='Failed'; statusColor='#FF3B30'; }
+    const displayAmount = Math.abs(Number(t.amount||0));
+    const sign = isOut ? '-' : '+';
+    const amountColor = isOut ? '#FF3B30' : '#00D26A';
+    const d = new Date(t.created_at);
+    const dateStr = d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+', '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    return {title, reason, icon, iconClass, statusText, statusColor, statusKey, displayAmount, sign, amountColor, dateStr};
+  }
+  const raw = String(t.note || t.detail || t.title || t.type || '').trim();
+  let title = raw, reason = '';
+  if(raw.includes(' - ')){
+    title = raw.split(' - ')[0].trim();
+    reason = raw.split(' - ').slice(1).join(' - ').trim();
+  } else if(t.title){
+    title = String(t.title).trim();
+    reason = raw;
+  }
+  if(!title) title = 'Transaction';
+  if(!reason) reason = 'To wallet';
+  const isOut = String(t.type||'').toLowerCase()==='subtract' || t.direction==='out' || Number(t.amount)<0;
+  const icon = isOut ? '↑' : '↓';
+  const iconClass = isOut ? 'icon-out' : 'icon-in';
+  let statusText='Successful', statusColor='#00D26A';
+  if(isPending){ statusText='Pending'; statusColor='#FFB800'; }
+  if(isFailed){ statusText='Failed'; statusColor='#FF3B30'; }
+  const displayAmount = Math.abs(Number(t.amount||0));
+  const sign = isOut ? '-' : '+';
+  const amountColor = isOut ? '#FF3B30' : '#00D26A';
+  const d = new Date(t.created_at);
+  const dateStr = d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+', '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  return {title, reason, icon, iconClass, statusText, statusColor, statusKey, displayAmount, sign, amountColor, dateStr};
+}
+function renderHistory(){
+  const box = document.getElementById('historyList');
+  const list = allTxs.filter(t => currentFilter==='all' || cleanTx(t).statusKey===currentFilter);
+  if(!list.length){ box.innerHTML='<div class="empty">No '+(currentFilter==='all'?'transactions':currentFilter+' transactions')+' yet</div>'; return; }
+  let html='';
+  list.forEach(t=>{
+    const c=cleanTx(t);
+    html+=`<div class="history-row"><div class="history-icon ${c.iconClass}">${c.icon}</div><div class="history-left"><div class="history-title">${c.title}</div><div class="history-reason">${c.reason}</div><div class="history-date">${c.dateStr}</div></div><div class="history-right"><div class="history-amount" style="color:${c.amountColor}">${c.sign}${c.displayAmount.toFixed(2)} USDT</div><div class="history-status" style="color:${c.statusColor}">● ${c.statusText}</div></div></div>`;
+  });
+  box.innerHTML=html;
+}
+async function loadHistory(){
+  const { data:{user} } = await supabaseClient.auth.getUser();
+  if(!user){ window.location.href='login.html'; return; }
+  const box=document.getElementById('historyList');
+  const txRes = await supabaseClient.from('transactions').select('*').eq('user_id', user.id).order('created_at',{ascending:false}).limit(50);
+  const depRes = await supabaseClient.from('deposits').select('*').eq('user_id', user.id).order('created_at',{ascending:false}).limit(50);
+  const wdRes = await supabaseClient.from('withdrawals').select('*').eq('user_id', user.id).order('created_at',{ascending:false}).limit(50);
+  let merged=[];
+  if(txRes.data) merged = merged.concat(txRes.data.map(r=>({...r,_kind:'tx'})));
+  if(depRes.data) merged = merged.concat(depRes.data.map(r=>({
+    _kind:'deposit', type:'deposit', direction:'in',
+    amount: Number(r.usdt_rate && r.local_amount ? Number(r.local_amount)/Number(r.usdt_rate) : (r.usdt_amount ?? r.coin_amount ?? 0)),
+    status: r.status, created_at: r.created_at,
+    note: r.reject_reason || r.note || (r.bank_name ? 'From ' + r.bank_name : '') || (r.payment_method ? r.payment_method : '') || 'Deposit',
+    account_type: r.account_type
+  })));
+  if(wdRes.data) merged = merged.concat(wdRes.data.map(r=>({
+    _kind:'withdrawal', type:'withdraw', direction:'out',
+    amount: Number(r.usdt_rate && r.local_amount ? Number(r.local_amount)/Number(r.usdt_rate) : (r.usdt_amount ?? r.coin_amount ?? 0)),
+    status: r.status, created_at: r.created_at,
+    note: r.reject_reason || r.note || (r.bank_name ? 'To ' + r.bank_name : '') || (r.address ? 'To ' + r.address : '') || (r.account_name ? 'To ' + r.account_name : '') || 'Withdrawal',
+    account_type: r.account_type
+  })));
+  merged.sort((a,b)=> new Date(b.created_at)-new Date(a.created_at));
+  // --- FIX: DROP transactions DUPLICATE IF withdrawals/deposits VERSION EXISTS ---
+  // Withdrawal saves to BOTH transactions + withdrawals.
+  // Keep the withdrawals/deposits one (better note: "To Chase bank"), drop the transactions one.
+  // Tolerance: same direction, amount within 1% or 1.0, within 5 minutes.
+  const primary = merged.filter(r => r._kind === 'deposit' || r._kind === 'withdrawal');
+  const deduped = merged.filter(r => {
+    if (r._kind !== 'tx') return true;
+    const rAmt = Math.abs(Number(r.amount || 0));
+    const rTime = new Date(r.created_at).getTime();
+    const rIsOut = String(r.type||'').toLowerCase().includes('withdraw') || String(r.type||'').toLowerCase()==='subtract' || r.direction==='out' || Number(r.amount) < 0;
+    const rIsIn = String(r.type||'').toLowerCase().includes('deposit') || r.direction==='in' || Number(r.amount) > 0;
+    // Only dedupe tx that look like deposit/withdraw - leave Adjust/Reward/Subtract alone
+    const looksLikeDepositWithdraw = String(r.type||'').toLowerCase().includes('deposit') || String(r.type||'').toLowerCase().includes('withdraw');
+    if (!looksLikeDepositWithdraw) return true;
+    const hasPrimary = primary.some(p => {
+      const pAmt = Math.abs(Number(p.amount || 0));
+      const pTime = new Date(p.created_at).getTime();
+      const sameDirection = (p._kind === 'withdrawal' && rIsOut) || (p._kind === 'deposit' && rIsIn);
+      if (!sameDirection) return false;
+      const diff = Math.abs(pAmt - rAmt);
+      const tolerance = Math.max(1.0, rAmt * 0.01);
+      const timeDiff = Math.abs(pTime - rTime);
+      return diff <= tolerance && timeDiff <= 5 * 60 * 1000;
+    });
+    return !hasPrimary;
+  });
+  merged = deduped;
+  if(!merged.length){ box.innerHTML='<div class="empty">No fund movements yet<br><span style="font-size:12px;color:#64748b">Your transactions will appear here.</span></div>'; return; }
+  allTxs = merged.slice(0,50);
+  renderHistory();
+}
+loadHistory();
+</script>
+
+<script>
+  /* NEXVERA LANGUAGE - HISTORY - 54 HARD-CODED - NO GOOGLE */
+  (function() {
+      var KEYS = ["Back", "History", "All your deposits, withdrawals and fund movements.", "All", "Successful", "Pending", "Failed", "Loading history...", "Withdrawal", "Deposit", "To bank account", "To wallet", "No fund movements yet", "Your transactions will appear here."];
+      var T = {
+          "fr": ["Retour", "Historique", "Tous vos dépôts, retraits et mouvements de fonds.", "Tout", "Réussi", "En attente", "Échoué", "Chargement de l'historique...", "Retrait", "Dépôt", "Vers un compte bancaire", "Vers le portefeuille", "Aucun mouvement de fonds pour le moment", "Vos transactions apparaîtront ici."],
+          "es": ["Volver", "Historial", "Todos tus depósitos, retiros y movimientos de fondos.", "Todo", "Exitoso", "Pendiente", "Fallido", "Cargando historial...", "Retiro", "Depósito", "A cuenta bancaria", "A billetera", "Aún no hay movimientos de fondos", "Tus transacciones aparecerán aquí."],
+          "pt": ["Voltar", "Histórico", "Todos os seus depósitos, levantamentos e movimentos de fundos.", "Tudo", "Bem-sucedido", "Pendente", "Falhou", "A carregar histórico...", "Levantamento", "Depósito", "Para conta bancária", "Para carteira", "Ainda sem movimentos de fundos", "As suas transações vão aparecer aqui."],
+          "pt-br": ["Voltar", "Histórico", "Todos os seus depósitos, saques e movimentações.", "Tudo", "Bem-sucedido", "Pendente", "Falhou", "Carregando histórico...", "Saque", "Depósito", "Para conta bancária", "Para carteira", "Ainda sem movimentações", "Suas transações vão aparecer aqui."],
+          "de": ["Zurück", "Verlauf", "Alle deine Einzahlungen, Auszahlungen und Geldbewegungen.", "Alle", "Erfolgreich", "Ausstehend", "Fehlgeschlagen", "Verlauf wird geladen...", "Auszahlung", "Einzahlung", "Auf Bankkonto", "Auf Wallet", "Noch keine Geldbewegungen", "Deine Transaktionen erscheinen hier."],
+          "it": ["Indietro", "Cronologia", "Tutti i tuoi depositi, prelievi e movimenti di fondi.", "Tutto", "Riuscito", "In attesa", "Non riuscito", "Caricamento cronologia...", "Prelievo", "Deposito", "Su conto bancario", "Su portafoglio", "Ancora nessun movimento di fondi", "Le tue transazioni appariranno qui."],
+          "nl": ["Terug", "Geschiedenis", "Al je stortingen, opnames en geldbewegingen.", "Alles", "Succesvol", "In behandeling", "Mislukt", "Geschiedenis laden...", "Opname", "Storting", "Naar bankrekening", "Naar wallet", "Nog geen geldbewegingen", "Je transacties verschijnen hier."],
+          "ru": ["Назад", "История", "Все ваши депозиты, выводы и движения средств.", "Все", "Успешно", "В ожидании", "Не удалось", "Загрузка истории...", "Вывод", "Депозит", "На банковский счет", "На кошелек", "Пока нет движений средств", "Ваши транзакции появятся здесь."],
+          "uk": ["Назад", "Історія", "Всі ваші депозити, виведення та рухи коштів.", "Всі", "Успішно", "В очікуванні", "Не вдалося", "Завантаження історії...", "Виведення", "Депозит", "На банківський рахунок", "На гаманець", "Поки немає рухів коштів", "Ваші транзакції з'являться тут."],
+          "ar": ["رجوع", "السجل", "جميع إيداعاتك وسحوباتك وحركات أموالك.", "الكل", "ناجح", "قيد الانتظار", "فشل", "جارٍ تحميل السجل...", "سحب", "إيداع", "إلى الحساب البنكي", "إلى المحفظة", "لا توجد حركات أموال بعد", "ستظهر معاملاتك هنا."],
+          "tr": ["Geri", "Geçmiş", "Tüm yatırma, çekme ve para hareketlerin.", "Tümü", "Başarılı", "Bekliyor", "Başarısız", "Geçmiş yükleniyor...", "Çekim", "Yatırma", "Banka hesabına", "Cüzdana", "Henüz para hareketi yok", "İşlemlerin burada görünecek."],
+          "hi": ["पीछे", "इतिहास", "आपके सभी जमा, निकासी और फंड मूवमेंट।", "सभी", "सफल", "लंबित", "असफल", "इतिहास लोड हो रहा है...", "निकासी", "जमा", "बैंक खाते में", "वॉलेट में", "अभी तक कोई फंड मूवमेंट नहीं", "आपके लेनदेन यहाँ दिखाई देंगे।"],
+          "bn": ["ফিরে যান", "ইতিহাস", "আপনার সব জমা, উত্তোলন এবং ফান্ড মুভমেন্ট।", "সব", "সফল", "মুলতুবি", "ব্যর্থ", "ইতিহাস লোড হচ্ছে...", "উত্তোলন", "জমা", "ব্যাংক অ্যাকাউন্টে", "ওয়ালেটে", "এখনো কোনো ফান্ড মুভমেন্ট নেই", "আপনার লেনদেন এখানে দেখা যাবে।"],
+          "ur": ["واپس", "تاریخ", "آپ کے تمام جمع، نکاسی اور فنڈ کی نقل و حرکت۔", "سب", "کامیاب", "زیر التوا", "ناکام", "تاریخ لوڈ ہو رہی ہے...", "نکاسی", "جمع", "بینک اکاؤنٹ میں", "والیٹ میں", "ابھی تک کوئی فنڈ کی نقل و حرکت نہیں", "آپ کے لین دین یہاں نظر آئیں گے۔"],
+          "sw": ["Nyuma", "Historia", "Amana zako zote, uondoaji na mienendo ya fedha.", "Zote", "Imefanikiwa", "Inasubiri", "Imeshindwa", "Inapakia historia...", "Kutoa", "Kuweka", "Kwa akaunti ya benki", "Kwa mkoba", "Bado hakuna mienendo ya fedha", "Miamala yako itaonekana hapa."],
+          "ha": ["Baya", "Tarihi", "Dukkanin ajiyar ku, cirewa da motsin kuɗi.", "Duka", "An yi nasara", "Ana jira", "An kasa", "Ana lodin tarihi...", "Cirewa", "Ajiya", "Zuwa asusun banki", "Zuwa wallet", "Babu motsin kuɗi tukuna", "Ma'amalolinka za su bayyana a nan."],
+          "yo": ["Pada", "Itan", "Gbogbo idogo, yiyọ kuro ati gbigbe owo rẹ.", "Gbogbo", "Aṣeyọri", "Nduro", "Kuna", "Nṣi gbe itan...", "Yiyọ Kuro", "Idogo", "Si akanti banki", "Si apamọwọ", "Ko si gbigbe owo sibẹsibẹ", "Awọn iṣowo rẹ yoo han nibi."],
+          "ig": ["Laghachi", "Akụkọ", "Nkwụnye ego gị niile, iwepụ na mmegharị ego.", "Niile", "Ọ gara nke ọma", "Na-echere", "Ọ dara", "Na-ebu akụkọ...", "Mwepụ", "Nkwụnye Ego", "Na akaụntụ ụlọ akụ", "Na wallet", "Enweghị mmegharị ego ugbu a", "Azụmahịa gị ga-apụta ebe a."],
+          "am": ["ተመለስ", "ታሪክ", "ሁሉም የተቀማጭ፣ የማውጣት እና የገንዘብ እንቅስቃሴዎችዎ።", "ሁሉም", "ተሳክቷል", "በመጠባበቅ ላይ", "አልተሳካም", "ታሪክ በመጫን ላይ...", "ማውጣት", "ተቀማጭ", "ወደ ባንክ መለያ", "ወደ ቦርሳ", "እስካሁን የገንዘብ እንቅስቃሴ የለም", "ግብይቶችዎ እዚህ ይታያሉ።"],
+          "zh": ["后退", "历史", "您的所有充值、提现和资金变动。", "全部", "成功", "待处理", "失败", "正在加载历史...", "提现", "充值", "到银行账户", "到钱包", "暂无资金变动", "您的交易将显示在这里。"],
+          "zh-tw": ["返回", "歷史", "您的所有充值、提現和資金變動。", "全部", "成功", "待處理", "失敗", "正在載入歷史...", "提現", "充值", "到銀行帳戶", "到錢包", "暫無資金變動", "您的交易將顯示在這裡。"],
+          "zh-hant": ["返回", "歷史", "您的所有充值、提現和資金變動。", "全部", "成功", "待處理", "失敗", "正在載入歷史...", "提現", "充值", "到銀行帳戶", "到錢包", "暫無資金變動", "您的交易將顯示在這裡。"],
+          "ja": ["戻る", "履歴", "すべての入金、出金、資金移動。", "すべて", "成功", "保留中", "失敗", "履歴を読み込み中...", "出金", "入金", "銀行口座へ", "ウォレットへ", "まだ資金移動はありません", "取引はここに表示されます。"],
+          "ko": ["뒤로", "기록", "모든 입금, 출금 및 자금 이동.", "전체", "성공", "대기 중", "실패", "기록 로딩 중...", "출금", "입금", "은행 계좌로", "지갑으로", "아직 자금 이동이 없습니다", "거래 내역이 여기에 표시됩니다."],
+          "vi": ["Quay lại", "Lịch sử", "Tất cả tiền nạp, rút và chuyển tiền của bạn.", "Tất cả", "Thành công", "Đang chờ", "Thất bại", "Đang tải lịch sử...", "Rút tiền", "Nạp tiền", "Đến tài khoản ngân hàng", "Đến ví", "Chưa có chuyển động tiền", "Giao dịch của bạn sẽ hiển thị ở đây."],
+          "th": ["กลับ", "ประวัติ", "เงินฝาก การถอน และการเคลื่อนไหวเงินทั้งหมดของคุณ", "ทั้งหมด", "สำเร็จ", "รอดำเนินการ", "ล้มเหลว", "กำลังโหลดประวัติ...", "ถอน", "ฝาก", "ไปยังบัญชีธนาคาร", "ไปยังกระเป๋า", "ยังไม่มีการเคลื่อนไหวเงิน", "ธุรกรรมของคุณจะปรากฏที่นี่"],
+          "id": ["Kembali", "Riwayat", "Semua setoran, penarikan, dan pergerakan danamu.", "Semua", "Berhasil", "Tertunda", "Gagal", "Memuat riwayat...", "Penarikan", "Setoran", "Ke rekening bank", "Ke dompet", "Belum ada pergerakan dana", "Transaksimu akan muncul di sini."],  "ms":["Kembali","Sejarah","Semua deposit, pengeluaran dan pergerakan dana anda.","Semua","Berjaya","Menunggu","Gagal","Memuatkan sejarah...","Pengeluaran","Deposit","Ke akaun bank","Ke dompet","Tiada pergerakan dana lagi","Transaksi anda akan muncul di sini."],
+  "tl":["Bumalik","Kasaysayan","Lahat ng deposit, withdrawal at paggalaw ng pondo mo.","Lahat","Matagumpay","Nakabinbin","Nabigo","Naglo-load ng kasaysayan...","Withdrawal","Deposit","Sa bank account","Sa wallet","Wala pang paggalaw ng pondo","Lalabas dito ang mga transaksyon mo."],
+  "fil":["Bumalik","Kasaysayan","Lahat ng deposit, withdrawal at paggalaw ng pondo mo.","Lahat","Matagumpay","Nakabinbin","Nabigo","Naglo-load ng kasaysayan...","Withdrawal","Deposit","Sa bank account","Sa wallet","Wala pang paggalaw ng pondo","Lalabas dito ang mga transaksyon mo."],
+  "pl":["Wróć","Historia","Wszystkie twoje wpłaty, wypłaty i ruchy środków.","Wszystkie","Udane","Oczekujące","Nieudane","Ładowanie historii...","Wypłata","Wpłata","Na konto bankowe","Na portfel","Brak ruchów środków","Twoje transakcje pojawią się tutaj."],
+  "ro":["Înapoi","Istoric","Toate depunerile, retragerile și mișcările tale de fonduri.","Toate","Reușit","În așteptare","Eșuat","Se încarcă istoricul...","Retragere","Depunere","Către cont bancar","Către portofel","Încă nicio mișcare de fonduri","Tranzacțiile tale vor apărea aici."],
+  "hu":["Vissza","Előzmények","Összes befizetésed, kifizetésed és pénzmozgásod.","Összes","Sikeres","Függőben","Sikertelen","Előzmények betöltése...","Kifizetés","Befizetés","Bankszámlára","Pénztárcába","Még nincs pénzmozgás","Tranzakcióid itt fognak megjelenni."],
+  "cs":["Zpět","Historie","Všechny vaše vklady, výběry a pohyby prostředků.","Vše","Úspěšné","Čekající","Neúspěšné","Načítání historie...","Výběr","Vklad","Na bankovní účet","Na peněženku","Zatím žádné pohyby prostředků","Vaše transakce se zobrazí zde."],
+  "sv":["Tillbaka","Historik","Alla dina insättningar, uttag och pengarörelser.","Alla","Lyckad","Väntande","Misslyckad","Laddar historik...","Uttag","Insättning","Till bankkonto","Till plånbok","Inga pengarörelser än","Dina transaktioner visas här."],
+  "da":["Tilbage","Historik","Alle dine indbetalinger, udbetalinger og pengetransaktioner.","Alle","Vellykket","Afventer","Mislykket","Indlæser historik...","Udbetaling","Indbetaling","Til bankkonto","Til wallet","Ingen pengetransaktioner endnu","Dine transaktioner vises her."],
+  "fi":["Takaisin","Historia","Kaikki talletuksesi, nostosi ja rahaliikkeesi.","Kaikki","Onnistunut","Odottaa","Epäonnistunut","Ladataan historiaa...","Nosto","Talletus","Pankkitilille","Lompakkoon","Ei rahaliikkeitä vielä","Tapahtumasi näkyvät täällä."],
+  "no":["Tilbake","Historikk","Alle innskuddene, uttakene og pengebevegelsene dine.","Alle","Vellykket","Venter","Mislykket","Laster historikk...","Uttak","Innskudd","Til bankkonto","Til lommebok","Ingen pengebevegelser ennå","Transaksjonene dine vises her."],
+  "el":["Πίσω","Ιστορικό","Όλες οι καταθέσεις, αναλήψεις και κινήσεις κεφαλαίων σας.","Όλα","Επιτυχής","Εκκρεμής","Αποτυχημένη","Φόρτωση ιστορικού...","Ανάληψη","Κατάθεση","Σε τραπεζικό λογαριασμό","Σε πορτοφόλι","Καμία κίνηση κεφαλαίων ακόμη","Οι συναλλαγές σας θα εμφανιστούν εδώ."],
+  "he":["חזור","היסטוריה","כל ההפקדות, המשיכות ותנועות הכספים שלך.","הכל","הצליח","ממתין","נכשל","טוען היסטוריה...","משיכה","הפקדה","לחשבון בנק","לארנק","עדיין אין תנועות כספים","העסקאות שלך יופיעו כאן."],
+  "fa":["بازگشت","تاریخچه","همه واریزها، برداشت‌ها و جابه‌جایی‌های پول شما.","همه","موفق","در انتظار","ناموفق","در حال بارگذاری تاریخچه...","برداشت","واریز","به حساب بانکی","به کیف پول","هنوز جابه‌جایی پولی وجود ندارد","تراکنش‌های شما اینجا نمایش داده می‌شوند."],
+  "ps":["شاته","تاریخ","ستاسو ټولې زیرمې، وتل او د پیسو خوځښتونه.","ټول","بریالی","په تمه","ناکام","تاریخ بارول...","وتل","زیرمه","بانکي حساب ته","بټوې ته","تر اوسه د پیسو خوځښت نشته","ستاسو معاملې به دلته ښکاره شي."],
+  "ne":["फर्कनुहोस्","इतिहास","तपाईंका सबै जम्मा, निकासी र फन्ड चालहरू।","सबै","सफल","बाँकी","असफल","इतिहास लोड हुँदैछ...","निकासी","जम्मा","बैंक खातामा","वालेटमा","अहिलेसम्म कुनै फन्ड चाल छैन","तपाईंका लेनदेनहरू यहाँ देखिनेछन्।"],
+  "si":["ආපසු","ඉතිහාසය","ඔබේ සියලු තැන්පතු, ආපසු ගැනීම් සහ අරමුදල් චලනයන්.","සියල්ල","සාර්ථකයි","බලා සිටිනවා","අසාර්ථකයි","ඉතිහාසය පූරණය වෙමින්...","ආපසු ගැනීම","තැන්පතු","බැංකු ගිණුමට","මුදල් පසුම්බියට","තවම අරමුදල් චලනයක් නැත","ඔබේ ගනුදෙනු මෙහි පෙන්වනු ඇත."],
+  "km":["ត្រឡប់","ប្រវត្តិ","ការដាក់ប្រាក់ ការដកប្រាក់ និងចលនាមូលនិធិទាំងអស់របស់អ្នក។","ទាំងអស់","ជោគជ័យ","កំពុងរង់ចាំ","បរាជ័យ","កំពុងផ្ទុកប្រវត្តិ...","ដកប្រាក់","ដាក់ប្រាក់","ទៅគណនីធនាគារ","ទៅកាបូប","មិនទាន់មានចលនាមូលនិធិទេ","ប្រតិបត្តិការរបស់អ្នកនឹងបង្ហាញនៅទីនេះ។"],
+  "lo":["ກັບຄືນ","ປະຫວັດ","ເງິນຝາກ, ການຖອນ ແລະ ການເຄື່ອນໄຫວເງິນທັງໝົດຂອງທ່ານ.","ທັງໝົດ","ສຳເລັດ","ລໍຖ້າ","ລົ້ມເຫຼວ","ກຳລັງໂຫຼດປະຫວັດ...","ຖອນ","ຝາກ","ໄປບັນຊີທະນາຄານ","ໄປກະເປົາ","ຍັງບໍ່ມີການເຄື່ອນໄຫວເງິນ","ທຸລະກຳຂອງທ່ານຈະສະແດງຢູ່ທີ່ນີ້."],
+  "my":["ပြန်သွားရန်","မှတ်တမ်း","သင့်အပ်ငွေ၊ ထုတ်ငွေ နှင့် ရန်ပုံငွေ လှုပ်ရှားမှုအားလုံး။","အားလုံး","အောင်မြင်သည်","ဆိုင်းငံ့ထားသည်","မအောင်မြင်ပါ","မှတ်တမ်း တင်နေသည်...","ထုတ်ယူခြင်း","အပ်ငွေ","ဘဏ်အကောင့်သို့","ပိုက်ဆံအိတ်သို့","ရန်ပုံငွေ လှုပ်ရှားမှု မရှိသေးပါ","သင့်ငွေလွှဲမှုများ ဤနေရာတွင် ပေါ်လာပါမည်။"],
+  "ka":["უკან","ისტორია","თქვენი ყველა შეტანა, გატანა და სახსრების მოძრაობა.","ყველა","წარმატებული","მოლოდინში","წარუმატებელი","ისტორიის ჩატვირთვა...","გატანა","შეტანა","საბანკო ანგარიშზე","საფულეზე","ჯერ არ არის სახსრების მოძრაობა","თქვენი ტრანზაქციები აქ გამოჩნდება."],
+  "hy":["Հետ","Պատմություն","Ձեր բոլոր ավանդները, դուրսբերումները և միջոցների շարժը։","Բոլորը","Հաջողված","Սպասվում է","Ձախողված","Պատմությունը բեռնվում է...","Դուրսբերում","Ավանդ","Բանկային հաշվին","Դրամապանակին","Դեռ միջոցների շարժ չկա","Ձեր գործարքները կհայտնվեն այստեղ։"],
+  "az":["Geri","Tarix","Bütün depozitləriniz, çıxarışlarınız və vəsait hərəkətləriniz.","Hamısı","Uğurlu","Gözləyir","Uğursuz","Tarix yüklənir...","Çıxarış","Depozit","Bank hesabına","Pulqabına","Hələ vəsait hərəkəti yoxdur","Əməliyyatlarınız burada görünəcək."],
+  "kk":["Артқа","Тарих","Барлық салымдарыңыз, шығаруларыңыз және қаражат қозғалыстары.","Барлығы","Сәтті","Күтілуде","Сәтсіз","Тарих жүктелуде...","Шығару","Салым","Банк шотына","Әмиянға","Әлі қаражат қозғалысы жоқ","Транзакцияларыңыз осында көрсетіледі."],
+  "uz":["Orqaga","Tarix","Barcha depozitlaringiz, yechib olishlaringiz va mablag' harakatlaringiz.","Hammasi","Muvaffaqiyatli","Kutilmoqda","Muvaffaqiyatsiz","Tarix yuklanmoqda...","Yechib Olish","Depozit","Bank hisobiga","Hamyonga","Hozircha mablag' harakati yo'q","Tranzaksiyalaringiz shu yerda ko'rinadi."],
+  "mn":["Буцах","Түүх","Таны бүх хадгаламж, таталт, мөнгөний хөдөлгөөн.","Бүгд","Амжилттай","Хүлээгдэж байна","Амжилтгүй","Түүх ачаалж байна...","Таталт","Хадгаламж","Банкны данс руу","Түрийвч рүү","Одоогоор мөнгөний хөдөлгөөн алга","Таны гүйлгээнүүд энд гарч ирнэ."],
+  "so":["Dib","Taariikh","Dhammaan dhigashadaada, bixitaankaaga iyo dhaqdhaqaaqa lacagta.","Dhammaan","Guul","Sugaya","Fashilmay","Taariikhda waa la soo shubayaa...","Bixitaanka","Dhigasho","Akoonka bangiga","Boorsada","Weli ma jiro dhaqdhaqaaq lacag","Wax kala iibsigaaga ayaa halkan ka muuqan doona."],
+  "af":["Terug","Geskiedenis","Al jou depositos, onttrekkings en geldbewegings.","Alles","Suksesvol","Hangende","Misluk","Laai geskiedenis...","Onttrekking","Deposito","Na bankrekening","Na beursie","Nog geen geldbewegings nie","Jou transaksies sal hier verskyn."],
+  "zu":["Emva","Umlando","Wonke amadiphozithi akho, ukukhishwa kanye nokunyakaza kwemali.","Konke","Kuphumelele","Kusalindile","Kwehlulekile","Kulayisha umlando...","Ukukhishwa","Idiphozithi","Ku-akhawunti yasebhange","Esikhwameni","Akukho kunyakaza kwemali okwamanje","Ukuthengiselana kwakho kuzovela lapha."],
+  "xh":["Emva","Imbali","Zonke iidiphozithi zakho, ukurhoxiswa kunye nokushukuma kwemali.","Zonke","Iphumelele","Ilindile","Yehlulekile","Kulayisha imbali...","Ukurhoxiswa","Idiphozithi","Kwi-akhawunti yebhanki","Kwisipaji","Akukho kushukuma kwemali okwangoku","Utshintshiselwano lwakho luya kuvela apha."]
+  };
+  function getLang(){
+    try{ var u=new URLSearchParams(location.search); if(u.get('lang')) return u.get('lang').toLowerCase(); }catch(e){}
+    var keys=['nexvera_lang','nexvera_language','language','lang','selected_lang','selectedLang','selected_language','locale','nexvera_locale','user_lang','app_lang'];
+    for(var i=0;i<keys.length;i++){
+      var v=null; try{ v=localStorage.getItem(keys[i])||sessionStorage.getItem(keys[i]); }catch(e){}
+      if(v){ v=String(v).trim().toLowerCase();
+        var names={"french":"fr","français":"fr","spanish":"es","portuguese":"pt","brazilian":"pt-br","portuguese (brazil)":"pt-br","german":"de","italian":"it","dutch":"nl","russian":"ru","ukrainian":"uk","arabic":"ar","turkish":"tr","hindi":"hi","bengali":"bn","urdu":"ur","swahili":"sw","hausa":"ha","yoruba":"yo","igbo":"ig","amharic":"am","chinese":"zh","chinese (traditional)":"zh-tw","japanese":"ja","korean":"ko","vietnamese":"vi","thai":"th","indonesian":"id","malay":"ms","tagalog":"tl","filipino":"fil","polish":"pl","romanian":"ro","hungarian":"hu","czech":"cs","swedish":"sv","danish":"da","finnish":"fi","norwegian":"no","greek":"el","hebrew":"he","persian":"fa","pashto":"ps","nepali":"ne","sinhala":"si","khmer":"km","lao":"lo","myanmar":"my","georgian":"ka","armenian":"hy","azerbaijani":"az","kazakh":"kk","uzbek":"uz","mongolian":"mn","somali":"so","afrikaans":"af","zulu":"zu","xhosa":"xh"};
+        if(names[v]) return names[v];
+        if(v.indexOf('pt')===0 && v.indexOf('br')>-1) return 'pt-br';
+        if(v==='zh-cn'||v==='zh-hans') return 'zh';
+        if(v==='zh-tw'||v==='zh-hant'||v==='zh-hant-tw') return 'zh-tw';
+        return v;
+      }
+    }
+    return 'en';
+  }
+  function apply(){
+    var raw=getLang(); var lang=raw;
+    var arr=T[lang]||T[String(lang).split('-')[0]]; if(!arr) return;
+    var map={}; KEYS.forEach(function(k,i){ map[k]=arr[i]; });
+    var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null,false);
+    var nodes=[]; while(walker.nextNode()){ nodes.push(walker.currentNode); }
+    nodes.forEach(function(n){
+      var p=n.parentNode; if(!p) return;
+      if(p.closest && (p.closest('script')||p.closest('style'))) return;
+      if(p.classList && (p.classList.contains('history-amount')||p.classList.contains('history-date')||p.classList.contains('history-reason'))) return;
+      var t=n.nodeValue; if(!t||!t.trim()) return;
+      var tt=t.trim();
+      if(map[tt]) n.nodeValue=t.replace(tt,map[tt]);
+      else if(tt==='← Back' && map['Back']) n.nodeValue=t.replace('Back',map['Back']);
+    });
+    document.querySelectorAll('.history-title').forEach(function(el){
+      var tt=el.textContent.trim();
+      if(tt==='Withdrawal' && map['Withdrawal']) el.textContent=map['Withdrawal'];
+      if(tt==='Deposit' && map['Deposit']) el.textContent=map['Deposit'];
+    });
+    document.querySelectorAll('.history-status').forEach(function(el){
+      var tt=el.textContent.replace('●','').trim();
+      if(map[tt]) el.textContent=el.textContent.replace(tt,map[tt]);
+    });
+    document.querySelectorAll('.history-reason').forEach(function(el){
+      var tt=el.textContent.trim();
+      if(tt==='To bank account' && map['To bank account']) el.textContent=map['To bank account'];
+      if(tt==='To wallet' && map['To wallet']) el.textContent=map['To wallet'];
+    });
+    document.querySelectorAll('.empty').forEach(function(el){
+      if(el.textContent.indexOf('No fund movements yet')!==-1){ el.innerHTML=map['No fund movements yet']+'<br><span style="font-size:12px;color:#64748b">'+map['Your transactions will appear here.']+'</span>'; }
+    });
+    document.querySelectorAll('.filter-btn').forEach(function(b){
+      var f=b.getAttribute('data-filter');
+      if(f==='all' && map['All']) b.textContent=map['All'];
+      if(f==='successful' && map['Successful']) b.textContent=map['Successful'];
+      if(f==='pending' && map['Pending']) b.textContent=map['Pending'];
+      if(f==='failed' && map['Failed']) b.textContent=map['Failed'];
+    });
+  }
+  apply();
+  setInterval(function(){ if(getLang()!==window.__nexvera_lang_hist){ window.__nexvera_lang_hist=getLang(); apply(); } apply(); },1000);
+  document.addEventListener('DOMContentLoaded',apply);
+  window.addEventListener('load',apply);
+  window.applyNexveraLanguage=apply; window.getNexveraLanguage=getLang;
+})();
+</script>
+
+
+</body>
+</html>
