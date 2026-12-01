@@ -43,6 +43,16 @@
 #down_bar a .N_pay svg,#down_bar a .N_pay svg *{stroke:#000 !important;}
 #down_bar a .f{color:#fff !important;font-weight:600 !important;}
 #langDebug{display:none;background:#F0B90B;color:#000;font-size:12px;font-weight:800;text-align:center;padding:8px 10px;position:fixed;top:0;left:0;right:0;z-index:99999;}
+/* SVG EYE HIDE BALANCE - beside Wallet / All assets */
+.eyeBtn{background:none;border:none;padding:4px;margin-left:8px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;vertical-align:middle}
+.eyeBtn svg{width:20px;height:20px;stroke:#888;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.eyeBtn:active svg{stroke:#fff}
+#assest1{display:flex !important;align-items:center !important;gap:0 !important}
+/* REMOVE HUGE GAP BELOW USDT BOX */
+
+.down_space{display:none !important;height:0 !important;min-height:0 !important;padding:0 !important;margin:0 !important}
+
+.overview{margin-bottom:0 !important;padding-bottom:8px !important; height: 100% !important;}
 </style>
 </head>
 <body>
@@ -57,7 +67,7 @@
   <div class="1">
     <p class="identity"><span class="tt1" data-i18n="hi">Hi,</span><span id="userName">....</span>
   </div>
-  <p id="assest1" data-i18n="wallet_all_assets">Wallet / All assets</p>
+  <p id="assest1"><span data-i18n="wallet_all_assets">Wallet / All assets</span><button class="eyeBtn" id="eyeBtn" onclick="toggleHideBalance()" aria-label="Hide balance"><svg id="eyeOpen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg><svg id="eyeClosed" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg></button></p>
 </div>
 <div class="balance_area">
   <div class="amount">
@@ -105,7 +115,21 @@ function closeCurrencySheet(){document.getElementById('currencySheet').classList
 function setDisplayCurrency(code){displayCurrency=code;localStorage.setItem('nexvera_display_currency',code);buildCurrencyGrid();refreshDisplayAmounts();closeCurrencySheet();}
 function convertUSD(usd){return usd*(DISPLAY_RATES[displayCurrency]||1);}
 function fmt(n){return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
-function refreshDisplayAmounts(){let lbl=document.getElementById('currencyLabel');if(lbl)lbl.textContent=displayCurrency;let pnlLbl=document.getElementById('pnlCurrencyLabel');if(pnlLbl)pnlLbl.textContent=displayCurrency;let uc=document.getElementById('usdtCurr');if(uc)uc.textContent=displayCurrency;let fc=document.getElementById('fundingCurr');if(fc)fc.textContent=displayCurrency;let tc=document.getElementById('tradingCurr');if(tc)tc.textContent=displayCurrency;let t=document.getElementById('totalAssets');if(t)t.textContent=fmt(convertUSD(lastTotalUSD));let f=document.getElementById('fundingBal');if(f)f.textContent=fmt(convertUSD(lastFundingUSD));let tr=document.getElementById('tradingBal');if(tr)tr.textContent=fmt(convertUSD(lastTradingUSD));let u=document.getElementById('usdtBal');if(u)u.textContent=fmt(convertUSD(lastTotalUSD));let pnlEl=document.getElementById('pnlValue');if(pnlEl){let v=convertUSD(lastPnlUSD);let sign=v>=0?'+':'';pnlEl.textContent=sign+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}let pctEl=document.getElementById('pnlPct');if(pctEl){let s=lastPnlUSD>=0?'+':'';pctEl.textContent='('+s+lastPnlPercent.toFixed(2)+'%)';}}
+// --- HIDE BALANCE (SVG EYE) ---
+function isBalanceHidden(){ try{ return localStorage.getItem('nexvera_hide_balance')==='1'; }catch(e){ return false; } }
+function applyEyeIcon(){
+  const hidden = isBalanceHidden();
+  const o = document.getElementById('eyeOpen'); const c = document.getElementById('eyeClosed');
+  if(o) o.style.display = hidden ? 'none' : 'block';
+  if(c) c.style.display = hidden ? 'block' : 'none';
+}
+function toggleHideBalance(){
+  const next = !isBalanceHidden();
+  try{ localStorage.setItem('nexvera_hide_balance', next ? '1' : '0'); }catch(e){}
+  applyEyeIcon();
+  refreshDisplayAmounts();
+}
+function refreshDisplayAmounts(){let lbl=document.getElementById('currencyLabel');if(lbl)lbl.textContent=displayCurrency;let pnlLbl=document.getElementById('pnlCurrencyLabel');if(pnlLbl)pnlLbl.textContent=displayCurrency;let uc=document.getElementById('usdtCurr');if(uc)uc.textContent=displayCurrency;let fc=document.getElementById('fundingCurr');if(fc)fc.textContent=displayCurrency;let tc=document.getElementById('tradingCurr');if(tc)tc.textContent=displayCurrency;applyEyeIcon();if(isBalanceHidden()){let t=document.getElementById('totalAssets');if(t)t.textContent='****';let f=document.getElementById('fundingBal');if(f)f.textContent='****';let tr=document.getElementById('tradingBal');if(tr)tr.textContent='****';let u=document.getElementById('usdtBal');if(u)u.textContent='****';let pnlEl=document.getElementById('pnlValue');if(pnlEl)pnlEl.textContent='****';let pctEl=document.getElementById('pnlPct');if(pctEl)pctEl.textContent='(****)';return;}let t=document.getElementById('totalAssets');if(t)t.textContent=fmt(convertUSD(lastTotalUSD));let f=document.getElementById('fundingBal');if(f)f.textContent=fmt(convertUSD(lastFundingUSD));let tr=document.getElementById('tradingBal');if(tr)tr.textContent=fmt(convertUSD(lastTradingUSD));let u=document.getElementById('usdtBal');if(u)u.textContent=fmt(convertUSD(lastTotalUSD));let pnlEl=document.getElementById('pnlValue');if(pnlEl){let v=convertUSD(lastPnlUSD);let sign=v>=0?'+':'';pnlEl.textContent=sign+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}let pctEl=document.getElementById('pnlPct');if(pctEl){let s=lastPnlUSD>=0?'+':'';pctEl.textContent='('+s+lastPnlPercent.toFixed(2)+'%)';}}
 async function loadDisplayRates(){try{let r=await fetch('https://open.er-api.com/v6/latest/USD');let j=await r.json();if(j&&j.rates){Object.keys(j.rates).forEach(c=>{if(DISPLAY_RATES[c]!==undefined)DISPLAY_RATES[c]=j.rates[c];});}}catch(e){}refreshDisplayAmounts();}
 buildCurrencyGrid();loadDisplayRates();
 </script>
@@ -123,10 +147,18 @@ buildCurrencyGrid();loadDisplayRates();
     }
     if (!displayName) displayName = user.email.split('@')[0];
     document.getElementById('userName').textContent = displayName;
-    let { data: rows } = await supabaseClient.from('balances').select('amount, account_type').eq('user_id', user.id);
-    let funding=0, trading=0;
-    (rows||[]).forEach(r=>{ if((r.account_type||'').toLowerCase()==='funding') funding+=Number(r.amount||0); if((r.account_type||'').toLowerCase()==='trading') trading+=Number(r.amount||0); });
+        let { data: rows } = await supabaseClient.from('balances').select('amount, account_type').eq('user_id', user.id);
+    let funding=0, trading=0, bonus=0;
+    (rows||[]).forEach(r=>{ 
+      let amt = Number(r.amount||0);
+      let t = (r.account_type||'').toLowerCase();
+      if(t==='trading') trading+=amt;
+      else if(t==='bonus' || t==='reward' || t==='signup' || t==='signup_bonus' || t==='welcome' || t==='') bonus+=amt;
+      else funding+=amt;
+    });
+    funding = funding + bonus;
     let total=funding+trading;
+    console.log('BALANCES:', rows, 'funding:', funding, 'trading:', trading, 'bonus:', bonus, 'total:', total);
     lastTotalUSD=total;lastFundingUSD=funding;lastTradingUSD=trading;
     const today = new Date(); today.setHours(0, 0, 0, 0);
     let { data: txs } = await supabaseClient.from('transactions').select('amount, type, direction').eq('user_id', user.id).gte('created_at', today.toISOString());
@@ -162,7 +194,6 @@ buildCurrencyGrid();loadDisplayRates();
     de:{hi:"Hallo,",wallet_all_assets:"Wallet / Alle Vermögenswerte",today_pnl:"P&L heute",deposit:"Einzahlung",withdraw:"Abheben",earn:"verdienen",home:"Start",market:"Markt",trade:"Handel",assets:"Vermögen",funding:"Finanzierung",trading:"Handel",select_currency:"Währung wählen",most_used:"Meistgenutzt",more:"Mehr",search_holdings:"Bestände suchen"},
     ar:{hi:"مرحباً،",wallet_all_assets:"المحفظة / جميع الأصول",today_pnl:"أرباح اليوم",deposit:"إيداع",withdraw:"سحب",earn:"اكسب",home:"الرئيسية",market:"السوق",trade:"تداول",assets:"الأصول",funding:"تمويل",trading:"تداول",select_currency:"اختر عملة",most_used:"الأكثر استخداماً",more:"المزيد",search_holdings:"البحث في المقتنيات"}
   };
-  // === EXACT getLang FROM coin_deposit_option (working page) ===
   function getLang(){
     try{ var u=new URLSearchParams(location.search); if(u.get('lang')) return u.get('lang').toLowerCase(); }catch(e){}
     var keys=['nexvera_lang','nexvera_language','language','lang','selected_lang','selectedLang','selected_language','locale','nexvera_locale','user_lang','app_lang'];
@@ -220,8 +251,6 @@ buildCurrencyGrid();loadDisplayRates();
   window.addEventListener('storage', function(e){ if(e.key && e.key.toLowerCase().indexOf('lang')!==-1) applyLang(); });
 })();
 </script>
-
-
 <!-- Smartsupp Live Chat script -->
 <script type="text/javascript">
 var _smartsupp = _smartsupp || {};
@@ -234,6 +263,5 @@ window.smartsupp||(function(d) {
 })(document);
 </script>
 <noscript>Powered by <a href="https://www.smartsupp.com" target="_blank">Smartsupp</a></noscript>
-
 </body>
 </html>

@@ -52,9 +52,11 @@ if(!localStorage.getItem('nexvera_admin')) window.location.href='admin-login.htm
   <button class="tab active" onclick="showTab('withdraw',this)">Withdrawals</button>
   <button class="tab" onclick="showTab('deposit',this)">Deposits</button>
   <button class="tab" onclick="showTab('users',this)">Users</button>
+  <button class="tab" onclick="showTab('deleted',this)">🗑️ Deleted</button>
   <button class="tab" onclick="showTab('history',this)">History</button>
   <button class="tab" onclick="showTab('adjust',this)">Adjust Balance</button>
   <button class="tab" onclick="showTab('logins',this)">Logins</button>
+  <button class="tab" onclick="showTab('signups',this)">Signups</button>
   <button class="tab" onclick="showTab('notifications',this)">Notifications</button>
   <a class="tab" href="admin_bot.html" style="text-decoration:none">Admin Bots</a>
   <a class="tab" href="admin_earn.html" style="text-decoration:none; background:#1e293b;">💰 Earn</a>
@@ -78,6 +80,8 @@ let cache = {balances:[], withdrawals:[], deposits:[], history:[]};
 let userNames = {};
 let userStatus = {};
 let allUserIds = [];
+let deletedUserIds = [];
+let userSearchQuery = '';
 function getDepositAmounts(d){
   let usdt = d.usdt_amount ? Number(d.usdt_amount) : null;
   let local = d.local_amount ? Number(d.local_amount) : (d.original_amount ? Number(d.original_amount) : null);
@@ -125,7 +129,10 @@ async function loadAll(){
     let { data: logs } = await supabaseClient.from('login_logs').select('*').order('created_at',{ascending:false}).limit(200);
     if(logs) logs.forEach(l=>{ if(l.user_id) idSet.add(l.user_id); if(l.user_id && l.email && !userNames[l.user_id]) userNames[l.user_id] = l.email; });
   } catch(e){}
-  allUserIds = [...idSet].filter(uid => userStatus[uid] !== 'deleted');
+  // SPLIT: Deleted = status deleted OR no name anywhere (Unknown Name = user you deleted via SQL)
+  let allIds = [...idSet];
+  deletedUserIds = allIds.filter(uid => userStatus[uid] === 'deleted' || !userNames[uid]);
+  allUserIds = allIds.filter(uid => userStatus[uid] !== 'deleted' && !!userNames[uid]);
   document.getElementById('sUsers').textContent = allUserIds.length;
   document.getElementById('sWithdraw').textContent = (cache.withdrawals||[]).filter(x=>x.status==='pending').length;
   document.getElementById('sDeposit').textContent = (cache.deposits||[]).filter(x=>x.status==='pending').length;
@@ -137,9 +144,11 @@ function render(){
   if(currentTab==='withdraw') loadWithdrawals();
   if(currentTab==='deposit') loadDeposits();
   if(currentTab==='users') loadUsers();
+  if(currentTab==='deleted') loadDeleted();
   if(currentTab==='history') loadHistory();
   if(currentTab==='adjust') loadAdjust();
   if(currentTab==='logins') loadLogins();
+  if(currentTab==='signups') loadSignups();
   if(currentTab==='notifications') loadNotifications();
 }
 function loadWithdrawals(){
@@ -170,13 +179,35 @@ function loadUsers(){
   if(!allUserIds.length) return el.innerHTML='<p style="color:#94a3b8">No users/balances yet</p>';
   let grouped = {};
   (cache.balances||[]).forEach(b=>{ if(!grouped[b.user_id]) grouped[b.user_id]=[]; grouped[b.user_id].push(b); });
-  el.innerHTML = allUserIds.map(uid=>{
+  let q = userSearchQuery.trim().toLowerCase();
+  let filtered = allUserIds.filter(uid=>{
+    if(!q) return true;
+    let name = (userNames[uid] || '').toLowerCase();
+    return name.includes(q) || String(uid).toLowerCase().includes(q);
+  });
+  let searchBox = `<input id="userSearch" placeholder="🔍 Search by name, email or User ID..." value="${userSearchQuery.replace(/"/g,'')}" oninput="userSearchQuery=this.value;loadUsers();" style="margin-bottom:12px">`;
+  if(!filtered.length) return el.innerHTML = searchBox + `<p style="color:#94a3b8">No user found for "${userSearchQuery}"</p><button class="small" onclick="userSearchQuery='';loadUsers();">Clear Search</button>`;
+  el.innerHTML = searchBox + `<p style="color:#94a3b8;font-size:12px;margin:0 0 10px">Showing ${filtered.length} of ${allUserIds.length} users</p>` + filtered.map(uid=>{
     let rows = grouped[uid] ? grouped[uid].map(b=>`${b.coin} (${b.account_type}): $${Number(b.amount).toFixed(2)}`).join(' • ') : 'No balance yet - $0.00';
     let name = userNames[uid] || 'Unknown Name';
     let st = userStatus[uid] || 'active';
     let badgeColor = st==='active' ? '#22c55e' : st==='suspended' ? '#f59e0b' : '#ef4444';
     let badgeText = st.toUpperCase();
     return `<div class="card"><b>${name} <span class="badge" style="background:${badgeColor};color:${st==='suspended'?'#000':'#fff'}">${badgeText}</span></b><div class="meta">User: ${uid}<br>${rows}</div><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="small" onclick="copyText('${uid}')">Copy User ID</button><button class="btn-suspend" onclick="suspendUser('${uid}')">Suspend</button><button class="btn-unsuspend" onclick="unsuspendUser('${uid}')">Unsuspend</button></div></div>`;
+  }).join('');
+  let inp = document.getElementById('userSearch');
+  if(inp){ inp.focus(); let len = inp.value.length; inp.setSelectionRange(len, len); }
+}
+function loadDeleted(){
+  let el = document.getElementById('content');
+  if(!deletedUserIds.length) return el.innerHTML='<p style="color:#94a3b8">No deleted users 🎉</p>';
+  let grouped = {};
+  (cache.balances||[]).forEach(b=>{ if(!grouped[b.user_id]) grouped[b.user_id]=[]; grouped[b.user_id].push(b); });
+  el.innerHTML = `<p style="color:#94a3b8;font-size:12px;margin:0 0 10px">${deletedUserIds.length} deleted / orphaned users — they do NOT count in Total Users</p>` + deletedUserIds.map(uid=>{
+    let rows = grouped[uid] ? grouped[uid].map(b=>`${b.coin} (${b.account_type}): $${Number(b.amount).toFixed(2)}`).join(' • ') : 'No balance yet - $0.00';
+    let name = userNames[uid] || 'Unknown Name';
+    let why = userStatus[uid]==='deleted' ? 'Marked deleted' : 'Unknown Name — no profile / no name found (orphaned balance)';
+    return `<div class="card" style="opacity:.9"><b>${name} <span class="badge" style="background:#ef4444;color:#fff">DELETED</span></b><div class="meta">User: ${uid}<br>${rows}<br><span style="color:#f59e0b">${why}</span></div><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="small" onclick="copyText('${uid}')">Copy User ID</button></div></div>`;
   }).join('');
 }
 function loadHistory(){
@@ -192,6 +223,14 @@ async function loadLogins(){
   if(error) return el.innerHTML = '<p>Load failed: '+error.message+'</p>';
   if(!data || !data.length) return el.innerHTML = '<p style="color:#94a3b8">No logins yet</p>';
   el.innerHTML = data.map(l=>`<div class="card"><b>${l.email || '-'}</b><div class="meta">IP: ${l.ip_address || '-'}<br>Country: ${l.country || '-'} ${l.country_code ? '('+l.country_code+')' : ''} • City: ${l.city || '-'}<br>User: ${l.user_id || '-'}<br>${new Date(l.created_at).toLocaleString()}<br>${l.device ? 'Device: '+l.device : ''}</div><button class="small" onclick="copyText('${l.ip_address || ''}')">Copy IP</button></div>`).join('');
+}
+async function loadSignups(){
+  let el = document.getElementById('content');
+  el.innerHTML = '<p style="color:#94a3b8">Loading signups...</p>';
+  let { data, error } = await supabaseClient.from('signup_logs').select('*').order('created_at',{ascending:false}).limit(100);
+  if(error) return el.innerHTML = '<p>Load failed: '+error.message+'<br><span style="color:#94a3b8;font-size:12px">Run the signup_logs SQL first, then refresh.</span></p>';
+  if(!data || !data.length) return el.innerHTML = '<p style="color:#94a3b8">No signups yet — new signups after this fix will appear here</p>';
+  el.innerHTML = data.map(l=>`<div class="card"><b>${l.email || '-'}</b><div class="meta">IP: ${l.ip_address || '-'}<br>Country: ${l.country || '-'} • City: ${l.city || '-'}<br>User: ${l.user_id || '-'}<br>${new Date(l.created_at).toLocaleString()}<br>${l.device ? 'Device: '+l.device : ''}</div><button class="small" onclick="copyText('${l.ip_address || ''}')">Copy IP</button></div>`).join('');
 }
 function loadAdjust(){
   document.getElementById('content').innerHTML=`<div class="card"><h3 style="margin:0 0 12px">Give Money to User</h3><input id="adjUser" placeholder="User ID (copy from Users tab)"><select id="adjAccount"><option value="funding">Funding</option><option value="trading">Trading</option></select><input id="adjAmount" type="number" placeholder="Amount in USDT e.g. 200"><label style="color:#94a3b8;font-size:12px;display:block;margin-bottom:6px;">HEADING - User go see this as Title. e.g. New User Reward / Bot Profit</label><input id="adjTitle" placeholder="e.g. New User Reward"><label style="color:#94a3b8;font-size:12px;display:block;margin-bottom:6px;">MESSAGE - User go see this below the Title. e.g. This is your reward for being a new user</label><textarea id="adjDesc" placeholder="e.g. This is your reward for being a new user"></textarea><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn-deposit" style="width:100%" onclick="doAdjust('deposit')">Add Deposit</button><button class="btn-reward" style="width:100%" onclick="doAdjust('reward')">Give Reward</button><button class="btn-subtract" style="width:100%" onclick="doAdjust('subtract')">Subtract Balance</button></div><p style="color:#94a3b8;font-size:12px">Deposit = Balance up, P&L stays 0. Reward = Balance up, P&L goes up + History shows your Heading + Message. Subtract = Balance down, never below $0.</p></div>`;
@@ -262,6 +301,7 @@ window.showTab = showTab;
 window.sendNotification = sendNotification;
 window.deleteNotification = deleteNotification;
 window.loadNotifications = loadNotifications;
+window.loadUsers = loadUsers;
 async function approveW(id, btn){
   if(btn){ btn.disabled=true; btn.textContent='Processing...'; }
   let req = (cache.withdrawals||[]).find(x=>String(x.id)===String(id));
@@ -381,5 +421,3 @@ async function doAdjust(mode){
 loadAll();
 </script>
 </body></html>
-
-

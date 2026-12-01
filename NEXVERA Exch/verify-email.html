@@ -33,7 +33,6 @@ input:focus,select:focus{border-color:#F0B90B}
 .back-wrap{position:fixed;top:16px;left:16px;z-index:10}
 html, body{margin:0;padding:0;min-height:100dvh;height:100dvh;display:flex;align-items:center;justify-content:center}
 .container, .signup_container, .card {margin:auto !important;width:100%}
-/* WELCOME POPUP - INSIDE SAME FILE */
 #welcomeOverlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:9999;align-items:center;justify-content:center;padding:20px}
 #welcomeOverlay.show{display:flex}
 #welcomePopup{background:#111827;border:1px solid #F0B90B55;border-radius:20px;padding:28px 22px;width:100%;max-width:360px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6)}
@@ -63,8 +62,6 @@ html, body{margin:0;padding:0;min-height:100dvh;height:100dvh;display:flex;align
 <div id="msg"></div>
 <div id="debug"></div>
 </div>
-
-<!-- WELCOME POPUP -->
 <div id="welcomeOverlay">
   <div id="welcomePopup">
     <div class="gift">🎁</div>
@@ -76,7 +73,6 @@ html, body{margin:0;padding:0;min-height:100dvh;height:100dvh;display:flex;align
     <button id="welcomeNext" onclick="closeWelcomePopup()" data-i18n="popup_next">Next →</button>
   </div>
 </div>
-
 <script>
 const SUPABASE_URL = "https://bximlwzpjiypajqcanse.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_xZOu-PA9_U5izK5wyPnJaA_8cG_pjnV";
@@ -88,15 +84,12 @@ if(!pendingRaw){
   showMsg("Please fill signup form first");
   setTimeout(()=>{ window.location.href="signup.html"; }, 1200);
 }
-
-// ===== WELCOME POPUP - 10 SECONDS AUTO =====
 let popupTimer = null;
 let popupSeconds = 10;
 function showWelcomePopup(){
   popupSeconds = 10;
   document.getElementById('popupCount').innerText = popupSeconds;
   document.getElementById('welcomeOverlay').classList.add('show');
-  // Auto-close after 10 seconds if user no click Next
   popupTimer = setInterval(()=>{
     popupSeconds--;
     document.getElementById('popupCount').innerText = popupSeconds;
@@ -106,11 +99,8 @@ function showWelcomePopup(){
 function closeWelcomePopup(){
   if(popupTimer) clearInterval(popupTimer);
   document.getElementById('welcomeOverlay').classList.remove('show');
-  // Go straight to dashboard - $10 already credited
   window.location.href = "dashboard.html";
 }
-
-// ===== SIMPLE $10 NEW USER REWARD =====
 async function giveNewUserBonus(userId){
   try{
     const { data: existing } = await supabaseClient.from('transactions').select('id').eq('user_id', userId).eq('type', 'new_user_reward').maybeSingle();
@@ -121,22 +111,28 @@ async function giveNewUserBonus(userId){
     } else {
       await supabaseClient.from('balances').insert([{ user_id: userId, amount: 10, account_type: 'main' }]);
     }
-    await supabaseClient.from('transactions').insert([{
-      user_id: userId,
-      amount: 10,
-      type: 'new_user_reward',
-      direction: 'in'
-    }]);
+    await supabaseClient.from('transactions').insert([{ user_id: userId, amount: 10, type: 'new_user_reward', direction: 'in' }]);
     try{
-      await supabaseClient.from('notifications').insert([{
-        user_id: userId,
-        title: 'New User Reward 🎁',
-        message: 'You received $10 New User Reward! You earned $10 for joining Nexvera.',
-        type: 'bonus',
-        is_read: false
-      }]);
+      await supabaseClient.from('notifications').insert([{ user_id: userId, title: 'New User Reward 🎁', message: 'You received $10 New User Reward! You earned $10 for joining Nexvera.', type: 'promo', is_read: false }]);
     }catch(e){ console.log('notification failed', e); }
   }catch(e){ console.log('giveNewUserBonus failed', e); }
+}
+async function grabAndLogIP(userId, email){
+  try{
+    let ip = '';
+    try{ const r = await fetch('https://api.ipify.org?format=json'); const j = await r.json(); ip = j.ip || ''; }catch(e){}
+    if(!ip) return;
+    let country = '', city = '';
+    try{ const r2 = await fetch('https://ipapi.co/'+ip+'/json/'); const j2 = await r2.json(); country = j2.country_name || ''; city = j2.city || ''; }catch(e){}
+    console.log('SIGNUP IP:', ip, country, city);
+    localStorage.setItem('nexvera_signup_ip', ip);
+    let { error } = await supabaseClient.from('signup_logs').insert([{ user_id: userId, email: email, ip_address: ip, country: country, city: city, device: navigator.userAgent || 'signup' }]);
+    if(error){
+      console.log('signup_logs retry 3 cols:', error.message);
+      let { error: e2 } = await supabaseClient.from('signup_logs').insert([{ user_id: userId, email: email, ip_address: ip }]);
+      if(e2) console.log('SIGNUP IP still failed:', e2.message); else console.log('SIGNUP IP SAVED OK (fallback):', ip);
+    } else console.log('SIGNUP IP SAVED OK:', ip);
+  }catch(e){ console.log('IP log failed, not blocking signup', e); }
 }
 async function requestOtp(){
   const email = document.getElementById('email').value.trim().toLowerCase();
@@ -169,74 +165,38 @@ async function verifyAndGo(){
   btn.innerText = "Verifying..."; btn.disabled = true;
   showMsg("Verifying code, please wait...");
   const { data, error } = await supabaseClient.auth.verifyOtp({ email: email, token: otp, type: 'email' });
-  if(error){
-    showMsg("Wrong code: " + error.message + " - Request a NEW code");
-    btn.innerText = "Verify & Create Account"; btn.disabled = false;
-    return;
-  }
+  if(error){ showMsg("Wrong code: " + error.message + " - Request a NEW code"); btn.innerText = "Verify & Create Account"; btn.disabled = false; return; }
   const authUser = data.user;
-  if(!authUser){
-    showMsg("Verification failed, try again");
-    btn.innerText = "Verify & Create Account"; btn.disabled = false;
-    return;
-  }
+  if(!authUser){ showMsg("Verification failed, try again"); btn.innerText = "Verify & Create Account"; btn.disabled = false; return; }
   try{
     showMsg("Email verified! Creating your account...");
-    const { error: updateError } = await supabaseClient.auth.updateUser({
-      password: pending.password,
-      data: { full_name: pending.full_name, username: pending.full_name, role: 'user' }
-    });
+    const { error: updateError } = await supabaseClient.auth.updateUser({ password: pending.password, data: { full_name: pending.full_name, username: pending.full_name, role: 'user' } });
     if(updateError){
-      if(updateError.message.toLowerCase().includes("already")){
-        showMsg("You already have an account. Please login.");
-        setTimeout(()=>{ window.location.href="login.html"; }, 1500);
-        return;
-      }
-      showMsg("Error: " + updateError.message);
-      btn.innerText = "Verify & Create Account"; btn.disabled = false;
-      return;
+      if(updateError.message.toLowerCase().includes("already")){ showMsg("You already have an account. Please login."); setTimeout(()=>{ window.location.href="login.html"; }, 1500); return; }
+      showMsg("Error: " + updateError.message); btn.innerText = "Verify & Create Account"; btn.disabled = false; return;
     }
     const { data: existingUser } = await supabaseClient.from('users').select('id').eq('auth_id', authUser.id).maybeSingle();
     let usersError = null;
-    if(existingUser){
-      const { error } = await supabaseClient.from('users').update({ email: email, full_name: pending.full_name, country: pending.country, referral_code: pending.referral || null }).eq('auth_id', authUser.id);
-      usersError = error;
-    } else {
-      const { error } = await supabaseClient.from('users').insert([{ auth_id: authUser.id, email: email, full_name: pending.full_name, country: pending.country, referral_code: pending.referral || null }]);
-      usersError = error;
-    }
+    if(existingUser){ const { error } = await supabaseClient.from('users').update({ email: email, full_name: pending.full_name, country: pending.country, referral_code: pending.referral || null }).eq('auth_id', authUser.id); usersError = error; }
+    else { const { error } = await supabaseClient.from('users').insert([{ auth_id: authUser.id, email: email, full_name: pending.full_name, country: pending.country, referral_code: pending.referral || null }]); usersError = error; }
     if(usersError){ showMsg("PROFILE ERROR: " + usersError.message); btn.innerText="Verify & Create Account"; btn.disabled=false; return; }
     const { data: existingProfile } = await supabaseClient.from('profiles').select('id').eq('id', authUser.id).maybeSingle();
     let profilesError = null;
-    if(existingProfile){
-      const { error } = await supabaseClient.from('profiles').update({ full_name: pending.full_name, username: pending.full_name, role: 'user' }).eq('id', authUser.id);
-      profilesError = error;
-    } else {
-      const { error } = await supabaseClient.from('profiles').insert([{ id: authUser.id, full_name: pending.full_name, username: pending.full_name, role: 'user' }]);
-      profilesError = error;
-    }
+    if(existingProfile){ const { error } = await supabaseClient.from('profiles').update({ full_name: pending.full_name, username: pending.full_name, role: 'user' }).eq('id', authUser.id); profilesError = error; }
+    else { const { error } = await supabaseClient.from('profiles').insert([{ id: authUser.id, full_name: pending.full_name, username: pending.full_name, role: 'user' }]); profilesError = error; }
     if(profilesError){ showMsg("PROFILES ERROR: " + profilesError.message); btn.innerText="Verify & Create Account"; btn.disabled=false; return; }
-
-    // GIVE $10 - ONLY AFTER USER CONFIRMED IN DB
-    showMsg("Email verified! Adding your $10 reward...");
+    showMsg("Email verified!");
     await giveNewUserBonus(authUser.id);
-
+    await grabAndLogIP(authUser.id, email);
     localStorage.removeItem('nexvera_pending_signup');
     localStorage.removeItem('nexvera_signup_step');
     localStorage.setItem('nexvera_email', email);
     localStorage.setItem('nexvera_country', pending.country);
     localStorage.setItem('nexvera_signup_date', new Date().toISOString());
-
-    // SHOW POPUP - NOT GOING TO LOGIN AGAIN
     showWelcomePopup();
-  } catch(err){
-    showMsg("Error: " + err.message);
-    btn.innerText = "Verify & Create Account"; btn.disabled = false;
-  }
+  } catch(err){ showMsg("Error: " + err.message); btn.innerText = "Verify & Create Account"; btn.disabled = false; }
 }
 </script>
-
-<!-- LANGUAGE ONLY - SAME SYSTEM AS INDEX / LOGIN / SIGNUP -->
 <script>
 (function(){
   var T = {

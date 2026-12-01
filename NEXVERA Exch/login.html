@@ -36,6 +36,18 @@
   .signup_contain{margin-top:16px !important;text-align:center !important;}
   .p_text{font-size:13px !important;color:#94a3b8 !important;margin:0 !important;}
   .signup{color:#F0B90B !important;font-weight:700 !important;text-decoration:none !important;margin-left:5px !important;}
+  /* CAPTCHA POPUP - hidden until 3 fails */
+  #captchaOverlay{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9999;padding:20px;box-sizing:border-box}
+  #captchaOverlay.show{display:flex}
+  .captchaBox{background:#111827;border:1px solid #26292e;border-radius:16px;padding:24px;width:100%;max-width:340px;text-align:center}
+  .captchaBox h3{color:#fff;margin:0 0 6px;font-size:18px}
+  .captchaBox p{color:#94a3b8;font-size:13px;margin:0 0 14px}
+  .captchaQ{background:#000;border:1px solid #F0B90B;border-radius:12px;padding:16px;font-size:24px;font-weight:800;color:#F0B90B;letter-spacing:2px;margin-bottom:14px}
+  .captchaBox input{width:100%;box-sizing:border-box;background:#000;border:1px solid #26292e;color:#fff;border-radius:12px;padding:13px 14px;font-size:16px;text-align:center;outline:none;margin-bottom:12px}
+  .captchaBox input:focus{border-color:#F0B90B}
+  .captchaBtn{width:100%;background:#F0B90B;color:#000;border:none;border-radius:12px;padding:13px;font-size:15px;font-weight:800;cursor:pointer}
+  .captchaRefresh{background:none;border:none;color:#94a3b8;font-size:12px;cursor:pointer;margin-top:10px;text-decoration:underline}
+  #captchaError{color:#ef4444;font-size:13px;min-height:18px;margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -55,10 +67,61 @@
       </div>
     </form>
   </div>
+
+  <!-- CAPTCHA POPUP - ONLY AFTER 3 FAILED LOGINS -->
+  <div id="captchaOverlay">
+    <div class="captchaBox">
+      <h3>🤖 Verify you're human</h3>
+      <p>Too many failed attempts. Solve this to continue.</p>
+      <div class="captchaQ" id="captchaQuestion">3 + 4 = ?</div>
+      <div id="captchaError"></div>
+      <input type="text" id="captchaInput" placeholder="Type answer" inputmode="numeric" autocomplete="off" />
+      <button class="captchaBtn" id="captchaVerifyBtn">Verify & Continue</button>
+      <button class="captchaRefresh" id="captchaRefreshBtn">↻ Change question</button>
+    </div>
+  </div>
+
   <script>
     const SUPABASE_URL = "https://bximlwzpjiypajqcanse.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_xZOu-PA9_U5izK5wyPnJaA_8cG_pjnV";
     const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // ===== BRUTE-FORCE: POPUP CAPTCHA AFTER 3 FAILS ONLY =====
+    let captchaAnswer = 0;
+    let captchaSolved = false;
+    function newCaptcha(){
+      const a = Math.floor(Math.random()*9)+1;
+      const b = Math.floor(Math.random()*9)+1;
+      captchaAnswer = a + b;
+      document.getElementById('captchaQuestion').textContent = a + ' + ' + b + ' = ?';
+      document.getElementById('captchaInput').value = '';
+      document.getElementById('captchaError').textContent = '';
+    }
+    function showCaptcha(){
+      newCaptcha();
+      document.getElementById('captchaOverlay').classList.add('show');
+      setTimeout(()=>{ document.getElementById('captchaInput').focus(); }, 100);
+    }
+    function hideCaptcha(){ document.getElementById('captchaOverlay').classList.remove('show'); }
+    function getAttemptKey(email){ return 'nexvera_login_attempts_' + (email||'').toLowerCase().trim(); }
+    function getAttempts(email){ try{ return JSON.parse(localStorage.getItem(getAttemptKey(email)) || '{"count":0}'); }catch(e){ return {count:0}; } }
+    function saveAttempts(email, obj){ try{ localStorage.setItem(getAttemptKey(email), JSON.stringify(obj)); }catch(e){} }
+    function clearAttempts(email){ try{ localStorage.removeItem(getAttemptKey(email)); }catch(e){} }
+
+    document.getElementById('captchaRefreshBtn').addEventListener('click', function(){ newCaptcha(); });
+    document.getElementById('captchaVerifyBtn').addEventListener('click', function(){
+      const val = document.getElementById('captchaInput').value.trim();
+      if(String(Number(val)) === String(captchaAnswer)){
+        captchaSolved = true;
+        hideCaptcha();
+        document.getElementById('status').textContent = 'Verified! You can login now.';
+        const email = document.getElementById('email').value.toLowerCase().trim();
+        clearAttempts(email);
+      } else {
+        document.getElementById('captchaError').textContent = 'Wrong answer. Try again.';
+        newCaptcha();
+      }
+    });
 
     // --- TRANSLATED MESSAGES ---
     function getLangNow(){try{var u=new URLSearchParams(location.search);if(u.get('lang'))return u.get('lang').toLowerCase();}catch(e){}try{var v=localStorage.getItem('nexvera_lang')||localStorage.getItem('nexvera_language')||localStorage.getItem('language')||localStorage.getItem('lang');if(v)return String(v).trim().toLowerCase();}catch(e){}return 'en';}
@@ -67,7 +130,7 @@
       network:{en:"Network problem: Check your internet connection and try again.",fr:"Problème réseau : Vérifiez votre connexion internet et réessayez.",es:"Problema de red: Comprueba tu conexión a internet e inténtalo de nuevo.",pt:"Problema de rede: Verifique sua conexão com a internet e tente novamente.",de:"Netzwerkproblem: Überprüfe deine Internetverbindung und versuche es erneut.",it:"Problema di rete: Controlla la tua connessione internet e riprova.",nl:"Netwerkprobleem: Controleer je internetverbinding en probeer het opnieuw.",ru:"Проблема с сетью: Проверьте подключение к интернету и попробуйте снова.",uk:"Проблема з мережею: Перевірте підключення до інтернету та спробуйте знову.",ar:"مشكلة في الشبكة: تحقق من اتصالك بالإنترنت وحاول مرة أخرى.",tr:"Ağ sorunu: İnternet bağlantınızı kontrol edip tekrar deneyin.",hi:"नेटवर्क समस्या: अपना इंटरनेट कनेक्शन जांचें और पुनः प्रयास करें।",bn:"নেটওয়ার্ক সমস্যা: আপনার ইন্টারনেট সংযোগ পরীক্ষা করুন এবং আবার চেষ্টা করুন।",ur:"نیٹ ورک مسئلہ: اپنا انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔",sw:"Tatizo la mtandao: Angalia muunganisho wako wa intaneti na ujaribu tena.",ha:"Matsalar hanyar sadarwa: Duba haɗin intanet ɗinka kuma sake gwadawa.",yo:"Iṣoro nẹtiwọki: Ṣayẹwo asopọ intanẹẹti rẹ ki o tun gbiyanju.",ig:"Nsogbu netwọk: Lelee njikọ ịntanetị gị wee nwaa ọzọ.",am:"የአውታረ መረብ ችግር: የበይነመረብ ግንኙነትህን መርምረህ እንደገና ሞክር።",zh:"网络问题：请检查您的互联网连接并重试。",ja:"ネットワークの問題：インターネット接続を確認して、もう一度お試しください。",ko:"네트워크 문제: 인터넷 연결을 확인하고 다시 시도하세요.",vi:"Sự cố mạng: Kiểm tra kết nối internet của bạn và thử lại.",th:"ปัญหาเครือข่าย: ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตของคุณแล้วลองอีกครั้ง",id:"Masalah jaringan: Periksa koneksi internet Anda dan coba lagi.",ms:"Masalah rangkaian: Semak sambungan internet anda dan cuba lagi.",tl:"Problema sa network: Suriin ang iyong koneksyon sa internet at subukang muli.",pl:"Problem z siecią: Sprawdź połączenie internetowe i spróbuj ponownie.",ro:"Problemă de rețea: Verifică conexiunea la internet și încearcă din nou.",hu:"Hálózati probléma: Ellenőrizd az internetkapcsolatod, és próbáld újra.",cs:"Problém se sítí: Zkontrolujte připojení k internetu a zkuste to znovu.",sv:"Nätverksproblem: Kontrollera din internetanslutning och försök igen.",da:"Netværksproblem: Tjek din internetforbindelse og prøv igen.",fi:"Verkko-ongelma: Tarkista internetyhteytesi ja yritä uudelleen.",no:"Nettverksproblem: Sjekk internettforbindelsen din og prøv igjen.",el:"Πρόβλημα δικτύου: Ελέγξτε τη σύνδεσή σας στο διαδίκτυο και δοκιμάστε ξανά.",he:"בעיית רשת: בדוק את חיבור האינטרנט שלך ונסה שוב.",fa:"مشکل شبکه: اتصال اینترنت خود را بررسی کنید و دوباره تلاش کنید.",ps:"د شبکې ستونزه: خپل انټرنیټ پیوست وګورئ او بیا هڅه وکړئ.",ne:"नेटवर्क समस्या: तपाईंको इन्टरनेट जडान जाँच गर्नुहोस् र फेरि प्रयास गर्नुहोस्।",si:"ජාල ගැටලුව: ඔබේ අන්තර්ජාල සම්බන්ධතාවය පරීක්ෂා කර නැවත උත්සාහ කරන්න.",km:"បញ្ហាបណ្តាញ៖ ពិនិត្យការតភ្ជាប់អ៊ីនធឺណិតរបស់អ្នក ហើយព្យាយាមម្តងទៀត។",lo:"ບັນຫາເຄືອຂ່າຍ: ກວດສອບການເຊື່ອມຕໍ່ອິນເຕີເນັດຂອງທ່ານ ແລ້ວລອງໃໝ່.",my:"ကွန်ရက်ပြဿနာ: သင်၏ အင်တာနက် ချိတ်ဆက်မှုကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။",ka:"ქსელის პრობლემა: შეამოწმეთ ინტერნეტთან კავშირი და სცადეთ ხელახლა.",hy:"Ցանցի խնդիր: Ստուգեք ձեր ինտերնետ կապը և փորձեք կրկին:",az:"Şəbəkə problemi: İnternet bağlantınızı yoxlayın və yenidən cəhd edin.",kk:"Желі мәселесі: Интернет байланысыңызды тексеріп, қайталап көріңіз.",uz:"Tarmoq muammosi: Internet aloqangizni tekshiring va qayta urinib ko'ring.",mn:"Сүлжээний асуудал: Интернэт холболтоо шалгаад дахин оролдоно уу.",so:"Dhibaato shabakad: Hubi xidhiidhkaaga internetka oo isku day mar kale.",af:"Netwerkprobleem: Gaan jou internetverbinding na en probeer weer.",zu:"Inkinga yenethiwekhi: Hlola uxhumano lwakho lwe-inthanethi bese uzama futhi.",xh:"Ingxaki yenethiwekhi: Jonga uqhagamshelo lwakho lwe-intanethi kwaye uzame kwakhona."},
       wrongPass:{en:"Login error: Wrong email or password. Please try again.",fr:"Erreur de connexion : E-mail ou mot de passe incorrect. Veuillez réessayer.",es:"Error de inicio de sesión: Correo o contraseña incorrectos. Inténtalo de nuevo.",pt:"Erro de login: E-mail ou senha incorretos. Tente novamente.",de:"Anmeldefehler: Falsche E-Mail oder falsches Passwort. Bitte versuche es erneut.",it:"Errore di accesso: Email o password errati. Riprova.",nl:"Inlogfout: Verkeerde e-mail of wachtwoord. Probeer het opnieuw.",ru:"Ошибка входа: Неверная почта или пароль. Попробуйте снова.",uk:"Помилка входу: Невірна пошта або пароль. Спробуйте знову.",ar:"خطأ في تسجيل الدخول: بريد إلكتروني أو كلمة مرور خاطئة. حاول مرة أخرى.",tr:"Giriş hatası: Yanlış e-posta veya şifre. Lütfen tekrar deneyin.",hi:"लॉगिन त्रुटि: गलत ईमेल या पासवर्ड। कृपया पुनः प्रयास करें।",bn:"লগইন ত্রুটি: ভুল ইমেল বা পাসওয়ার্ড। আবার চেষ্টা করুন।",ur:"لاگ ان خرابی: غلط ای میل یا پاس ورڈ۔ براہ کرم دوبارہ کوشش کریں۔",sw:"Hitilafu ya kuingia: Barua pepe au nenosiri lisilo sahihi. Tafadhali jaribu tena.",ha:"Kuskuren shiga: Imel ko kalmar sirri mara daidai. Da fatan sake gwadawa.",yo:"Aṣiṣe iwọle: Imeeli tabi ọrọigbaniwọle ti ko tọ. Jọwọ tun gbiyanju.",ig:"Njehie nbanye: Email ma ọ bụ paswọọdụ na-ezighi ezi. Biko nwaa ọzọ.",am:"የመግቢያ ስህተት: የተሳሳተ ኢሜይል ወይም የይለፍ ቃል። እባክህ እንደገና ሞክር።",zh:"登录错误：电子邮件或密码错误。请重试。",ja:"ログインエラー：メールアドレスまたはパスワードが間違っています。もう一度お試しください。",ko:"로그인 오류: 잘못된 이메일 또는 비밀번호입니다. 다시 시도하세요.",vi:"Lỗi đăng nhập: Email hoặc mật khẩu sai. Vui lòng thử lại.",th:"ข้อผิดพลาดในการเข้าสู่ระบบ: อีเมลหรือรหัสผ่านไม่ถูกต้อง โปรดลองอีกครั้ง",id:"Kesalahan masuk: Email atau kata sandi salah. Silakan coba lagi.",ms:"Ralat log masuk: E-mel atau kata laluan salah. Sila cuba lagi.",tl:"Error sa pag-login: Maling email o password. Pakisubukan muli.",pl:"Błąd logowania: Nieprawidłowy e-mail lub hasło. Spróbuj ponownie.",ro:"Eroare de autentificare: E-mail sau parolă greșită. Încearcă din nou.",hu:"Bejelentkezési hiba: Helytelen e-mail vagy jelszó. Próbáld újra.",cs:"Chyba přihlášení: Nesprávný e-mail nebo heslo. Zkuste to znovu.",sv:"Inloggningsfel: Fel e-post eller lösenord. Försök igen.",da:"Loginfejl: Forkert e-mail eller adgangskode. Prøv igen.",fi:"Kirjautumisvirhe: Väärä sähköposti tai salasana. Yritä uudelleen.",no:"Påloggingsfeil: Feil e-post eller passord. Prøv igjen.",el:"Σφάλμα σύνδεσης: Λάθος email ή κωδικός. Δοκιμάστε ξανά.",he:"שגיאת התחברות: אימייל או סיסמה שגויים. נסה שוב.",fa:"خطای ورود: ایمیل یا رمز عبور اشتباه است. دوباره تلاش کنید.",ps:"د ننوتلو تېروتنه: ناسم بریښنالیک یا پټنوم. بیا هڅه وکړئ.",ne:"लगइन त्रुटि: गलत इमेल वा पासवर्ड। कृपया फेरि प्रयास गर्नुहोस्।",si:"ඇතුළු වීමේ දෝෂය: වැරදි විද්‍යුත් තැපෑල හෝ මුරපදය. කරුණාකර නැවත උත්සාහ කරන්න.",km:"កំហុសក្នុងការចូល៖ អ៊ីមែល ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ។ សូមព្យាយាមម្តងទៀត។",lo:"ຂໍ້ຜິດພາດໃນການເຂົ້າສູ່ລະບົບ: ອີເມວ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ. ກະລຸນາລອງໃໝ່.",my:"ဝင်ရောက်မှု အမှား: အီးမေးလ် သို့မဟုတ် စကားဝှက် မှားနေသည်။ ထပ်ကြိုးစားပါ။",ka:"შესვლის შეცდომა: არასწორი ელფოსტა ან პაროლი. სცადეთ ხელახლა.",hy:"Մուտքի սխալ: Սխալ էլ․ փոստ կամ գաղտնաբառ: Խնդրում ենք փորձեք կրկին:",az:"Giriş xətası: Yanlış e-poçt və ya şifrə. Zəhmət olmasa yenidən cəhd edin.",kk:"Кіру қатесі: Қате пошта немесе құпия сөз. Қайталап көріңіз.",uz:"Kirish xatosi: Noto'g'ri elektron pochta yoki parol. Qayta urinib ko'ring.",mn:"Нэвтрэх алдаа: Буруу имэйл эсвэл нууц үг. Дахин оролдоно уу.",so:"Khalad galitaanka: Iimayl ama furaha sirta ah oo khaldan. Fadlan isku day mar kale.",af:"Aanmeldingsfout: Verkeerde e-pos of wagwoord. Probeer weer.",zu:"Iphutha lokungena: I-imeyili noma iphasiwedi engalungile. Sicela uzame futhi.",xh:"Impazamo yokungena: I-imeyili okanye iphasiwedi engalunganga. Nceda uzame kwakhona."},
       success:{en:"SUCCESS! Entering dashboard...",fr:"SUCCÈS ! Entrée dans le tableau de bord...",es:"¡ÉXITO! Entrando al panel...",pt:"SUCESSO! Entrando no painel...",de:"ERFOLG! Dashboard wird geöffnet...",it:"SUCCESSO! Accesso alla dashboard...",nl:"SUCCES! Dashboard wordt geopend...",ru:"УСПЕШНО! Вход в панель...",uk:"УСПІШНО! Вхід до панелі...",ar:"تم بنجاح! جارٍ الدخول إلى لوحة التحكم...",tr:"BAŞARILI! Panele giriliyor...",hi:"सफल! डैशबोर्ड में प्रवेश हो रहा है...",bn:"সফল! ড্যাশবোর্ডে প্রবেশ করা হচ্ছে...",ur:"کامیابی! ڈیش بورڈ میں داخل ہو رہے ہیں...",sw:"MAFANIKIO! Kuingia kwenye dashibodi...",ha:"NASARA! Ana shiga dashboard...",yo:"AṢEYỌRI! N wọle si dashboard...",ig:"IHE ỊGA NKE ỌMA! Na-abanye na dashboard...",am:"ስኬት! ወደ ዳሽቦርድ በመግባት ላይ...",zh:"成功！正在进入仪表板...",ja:"成功！ダッシュボードに入っています...",ko:"성공! 대시보드로 이동 중...",vi:"THÀNH CÔNG! Đang vào bảng điều khiển...",th:"สำเร็จ! กำลังเข้าสู่แดชบอร์ด...",id:"BERHASIL! Memasuki dasbor...",ms:"BERJAYA! Memasuki papan pemuka...",tl:"TAGUMPAY! Papasok sa dashboard...",pl:"SUKCES! Wchodzenie do panelu...",ro:"SUCCES! Se intră în panou...",hu:"SIKER! Belépés a műszerfalra...",cs:"ÚSPĚCH! Vstup do panelu...",sv:"LYCKADES! Går in på instrumentpanelen...",da:"SUCCES! Går ind på dashboard...",fi:"ONNISTUI! Siirrytään hallintapaneeliin...",no:"SUKSESS! Går inn på dashbordet...",el:"ΕΠΙΤΥΧΙΑ! Είσοδος στον πίνακα...",he:"הצלחה! נכנסים ללוח הבקרה...",fa:"موفقیت! در حال ورود به داشبورد...",ps:"بریا! ډشبورډ ته ننوتل...",ne:"सफल! ड्यासबोर्डमा प्रवेश हुँदैछ...",si:"සාර්ථකයි! උපකරණ පුවරුවට ඇතුළු වෙමින්...",km:"ជោគជ័យ! កំពុងចូលផ្ទាំងគ្រប់គ្រង...",lo:"ສຳເລັດ! ກຳລັງເຂົ້າສູ່ແດດຊ໌ບອດ...",my:"အောင်မြင်သည်! ဒက်ရှ်ဘုတ်သို့ ဝင်ရောက်နေသည်...",ka:"წარმატება! დაფაზე შესვლა...",hy:"ՀԱՋՈՂՈՒԹՅՈՒՆ! Մուտք դեպի վահանակ...",az:"UĞUR! İdarə panelinə daxil olunur...",kk:"СӘТТІ! Басқару тақтасына кіру...",uz:"MUVAFFAQIYAT! Boshqaruv paneliga kirilmoqda...",mn:"АМЖИЛТ! Хяналтын самбар руу орж байна...",so:"GUUL! Galitaanka dashboard...",af:"SUKSES! Gaan na dashboard...",zu:"IMPUMELELO! Ingena kudeshibhodi...",xh:"IMPUMELELO! Ingena kwideshibhodi..."},
-      typeEmail:{en:"Please type your email first, then tap Forgot password?",fr:"Veuillez d'abord taper votre e-mail, puis appuyez sur Mot de passe oublié ?",es:"Primero escribe tu correo y luego toca ¿Olvidaste tu contraseña?",pt:"Digite seu e-mail primeiro e depois toque em Esqueceu a senha?",de:"Bitte gib zuerst deine E-Mail ein und tippe dann auf Passwort vergessen?",it:"Prima digita la tua email, poi tocca Password dimenticata?",nl:"Typ eerst je e-mail en tik dan op Wachtwoord vergeten?",ru:"Сначала введите почту, затем нажмите Забыли пароль?",uk:"Спочатку введіть пошту, потім натисніть Забули пароль?",ar:"اكتب بريدك الإلكتروني أولاً، ثم اضغط على نسيت كلمة المرور؟",tr:"Önce e-postanızı yazın, sonra Şifreni mi unuttun? seçeneğine dokunun.",hi:"पहले अपना ईमेल टाइप करें, फिर पासवर्ड भूल गए? पर टैप करें",bn:"প্রথমে আপনার ইমেল টাইপ করুন, তারপর পাসওয়ার্ড ভুলে গেছেন? এ ট্যাপ করুন",ur:"پہلے اپنا ای میل لکھیں، پھر پاس ورڈ بھول گئے؟ پر ٹیپ کریں",sw:"Tafadhali andika barua pepe yako kwanza, kisha gusa Umesahau Nenosiri?",ha:"Da fatan rubuta imel ɗinka da farko, sannan ka danna Ka manta Kalmar Sirri?",yo:"Jọwọ kọ imeeli rẹ ni akọkọ, lẹhinna tẹ Gbagbe Ọrọigbaniwọle?",ig:"Biko buru ụzọ pịnye email gị, wee pịa Chefuru Paswọọdụ?",am:"እባክህ መጀመሪያ ኢሜይልህን ጻፍ፣ ከዚያም የይለፍ ቃል ረሳህ? ንካ።",zh:"请先输入您的电子邮件，然后点击忘记密码？",ja:"まずメールを入力してから、パスワードをお忘れですか？をタップしてください",ko:"먼저 이메일을 입력한 다음 비밀번호를 잊으셨나요?를 누르세요",vi:"Vui lòng nhập email của bạn trước, sau đó nhấn Quên mật khẩu?",th:"กรุณาพิมพ์อีเมลของคุณก่อน แล้วแตะลืมรหัสผ่าน?",id:"Ketik email Anda dulu, lalu ketuk Lupa Kata Sandi?",ms:"Taip e-mel anda dahulu, kemudian ketik Lupa Kata Laluan?",tl:"Paki-type muna ang iyong email, pagkatapos ay pindutin ang Nakalimutan ang Password?",pl:"Najpierw wpisz swój e-mail, a potem dotknij Zapomniałeś hasła?",ro:"Tastează mai întâi e-mailul, apoi apasă Ai uitat parola?",hu:"Először írd be az e-mailed, majd koppints az Elfelejtetted a jelszavad? gombra",cs:"Nejprve zadejte e-mail a poté klepněte na Zapomněli jste heslo?",sv:"Skriv din e-post först och tryck sedan på Glömt lösenord?",da:"Skriv din e-mail først, og tryk derefter på Glemt adgangskode?",fi:"Kirjoita ensin sähköpostisi ja napauta sitten Unohditko salasanan?",no:"Skriv inn e-posten din først, og trykk deretter på Glemt passord?",el:"Πληκτρολογήστε πρώτα το email σας και μετά πατήστε Ξεχάσατε τον κωδικό;",he:"הקלד תחילה את האימייל שלך, ואז הקש על שכחת סיסמה?",fa:"اول ایمیلت را تایپ کن، بعد روی فراموشی رمز عبور بزن",ps:"لومړی خپل بریښنالیک ولیکئ، بیا پټنوم مو هیر کړ؟ ټک وکړئ",ne:"पहिले आफ्नो इमेल टाइप गर्नुहोस्, त्यसपछि पासवर्ड बिर्सनुभयो? मा ट्याप गर्नुहोस्",si:"කරුණාකර මුලින්ම ඔබේ විද්‍යුත් තැපෑල ටයිප් කර, පසුව මුරපදය අමතකද? තට්ටු කරන්න",km:"សូមវាយអ៊ីមែលរបស់អ្នកជាមុនសិន បន្ទាប់មកចុច ភ្លេចពាក្យសម្ងាត់?",lo:"ກະລຸນາພິມອີເມວຂອງທ່ານກ່ອນ, ຫຼັງຈາກນັ້ນແຕະລືມລະຫັດຜ່ານ?",my:"ကျေးဇူးပြု၍ သင်၏ အီးမေးလ်ကို အရင်ရိုက်ပါ၊ ပြီးနောက် စကားဝှက် မေ့သွားလား? ကို နှိပ်ပါ",ka:"ჯერ შეიყვანეთ თქვენი ელფოსტა, შემდეგ შეეხეთ დაგავიწყდათ პაროლი?",hy:"Խնդրում ենք նախ մուտքագրեք ձեր էլ․ փոստը, ապա սեղմեք Մոռացե՞լ եք գաղտնաբառը",az:"Əvvəlcə e-poçtunuzu yazın, sonra Şifrəni unutmusan? düyməsinə toxunun",kk:"Алдымен поштаңызды теріңіз, содан кейін Құпия сөзді ұмыттыңыз ба? түймесін басыңыз",uz:"Avval elektron pochtangizni yozing, keyin Parolni unutdingizmi? tugmasini bosing",mn:"Эхлээд имэйлээ бичээд дараа нь Нууц үгээ мартсан уу? дээр дарна уу",so:"Fadlan qor iimaylkaaga marka hore, ka dibna taabo Ma ilowday Furaha Sirta ah?",af:"Tik eers jou e-pos in, tik dan op Wagwoord vergeet?",zu:"Sicela ubhale i-imeyili yakho kuqala, bese uthinte Ukhohlwe Iphasiwedi?",xh:"Nceda uchwetheze i-imeyili yakho kuqala, emva koko ucofe Ulibele Iphasiwedi?"}
+      typeEmail:{en:"Please type your email first, then tap Forgot password?",fr:"Veuillez d'abord taper votre e-mail, puis appuyez sur Mot de passe oublié ?",es:"Primero escribe tu correo y luego toca ¿Olvidaste tu contraseña?",pt:"Digite seu e-mail primeiro e depois toque em Esqueceu a senha?",de:"Bitte gib zuerst deine E-Mail ein und tippe dann auf Passwort vergessen?",it:"Prima digita la tua email, poi tocca Password dimenticata?",nl:"Typ eerst je e-mail en tik dan op Wachtwoord vergeten?",ru:"Сначала введите почту, затем нажмите Забыли пароль?",uk:"Спочатку введіть пошту, потім натисніть Забули пароль?",ar:"اكتب بريدك الإلكتروني أولاً، ثم اضغط على نسيت كلمة المرور؟",tr:"Önce e-postanızı yazın, sonra Şifreni mi unuttun? seçeneğine dokunun.",hi:"पहले अपना ईमेल टाइप करें, फिर पासवर्ड भूल गए? पर टैप करें",bn:"প্রথমে আপনার ইমেল টাইপ করুন, তারপর পাসওয়ার্ড ভুলে গেছেন? এ ট্যাপ করুন",ur:"پہلے اپنا ای میل لکھیں، پھر پاس ورڈ بھول گئے؟ پر ٹیپ کریں",sw:"Tafadhali andika barua pepe yako kwanza, kisha gusa Umesahau Nenosiri?",ha:"Da fatan rubuta imel ɗinka da farko, sannan ka danna Ka manta Kalmar Sirri?",yo:"Jọwọ kọ imeeli rẹ ni akọkọ, lẹhinna tẹ Gbagbe Ọrọigbaniwọle?",ig:"Biko buru ụzọ pịnye email gị, wee pịa Chefuru Paswọọdụ?",am:"እባክህ መጀመሪያ ኢሜይልህን ጻፍ፣ ከዚያም የይለፍ ቃል ረሳህ? ንካ።",zh:"请先输入您的电子邮件，然后点击忘记密码？",ja:"まずメールを入力してから、パスワードをお忘れですか？をタップしてください",ko:"먼저 이메일을 입력한 다음 비밀번호를 잊으셨나요?를 누르세요",vi:"Vui lòng nhập email của bạn trước, sau đó nhấn Quên mật khẩu?",th:"กรุณาพิมพ์อีเมลของคุณก่อน แล้วแตะลืมรหัสผ่าน?",id:"Ketik email Anda dulu, lalu ketuk Lupa Kata Sandi?",ms:"Taip e-mel anda dahulu, kemudian ketik Lupa Kata Laluan?",tl:"Paki-type muna ang iyong email, pagkatapos ay pindutin ang Nakalimutan ang Password?",pl:"Najpierw wpisz swój e-mail, a potem dotknij Zapomniałeś hasła?",ro:"Tastează mai întâi e-mailul, apoi apasă Ai uitat parola?",hu:"Először írd be az e-mailed, majd koppints az Elfelejtetted a jelszavad? gombra",cs:"Nejprve zadejte e-mail a poté klepněte na Zapomněli jste heslo?",sv:"Skriv din e-post först och tryck sedan på Glömt lösenord?",da:"Skriv din e-mail först, og tryk derefter på Glemt adgangskode?",fi:"Kirjoita ensin sähköpostisi ja napauta sitten Unohditko salasanan?",no:"Skriv inn e-posten din først, og trykk deretter på Glemt passord?",el:"Πληκτρολογήστε πρώτα το email σας και μετά πατήστε Ξεχάσατε τον κωδικό;",he:"הקלד תחילה את האימייל שלך, ואז הקש על שכחת סיסמה?",fa:"اول ایمیلت را تایپ کن، بعد روی فراموشی رمز عبور بزن",ps:"لومړی خپل بریښنالیک ولیکئ، بیا پټنوم مو هیر کړ؟ ټک وکړئ",ne:"पहिले आफ्नो इमेल टाइप गर्नुहोस्, त्यसपछि पासवर्ड बिर्सनुभयो? मा ट्याप गर्नुहोस्",si:"කරුණාකර මුලින්ම ඔබේ විද්‍යුත් තැපෑල ටයිප් කර, පසුව මුරපදය අමතකද? තට්ටු කරන්න",km:"សូមវាយអ៊ីមែលរបស់អ្នកជាមុនសិន បន្ទាប់មកចុច ភ្លេចពាក្យសម្ងាត់?",lo:"ກະລຸນາພິມອີເມວຂອງທ່ານກ່ອນ, ຫຼັງຈາກນັ້ນແຕະລືມລະຫັດຜ່ານ?",my:"ကျေးဇူးပြု၍ သင်၏ အီးမေးလ်ကို အရင်ရိုက်ပါ၊ ပြီးနောက် စကားဝှက် မေ့သွားလား? ကို နှိပ်ပါ",ka:"ჯერ შეიყვანეთ თქვენი ელფოსტა, შემდეგ შეეხეთ დაგავიწყდათ პაროლი?",hy:"Խնդրում ենք նախ մուտքագրեք ձեր էլ․ փոստը, ապա սեղմեք Մոռացե՞լ եք գաղտնաբառը",az:"Əvvəlcə e-poçtunuzu yazın, sonra Şifrəni unutmusan? düyməsinə toxunun",kk:"Алдымен поштаңызды теріңіз, содан кейін Құпия сөзді ұмыттыңыз ба? түймесін басыңыз",uz:"Avval elektron pochtangizni yozing, keyin Parolni unutdingizmi? tugmasini bosing",mn:"Эхлээд имэйлээ бичээд дараа нь Нууц үгээ мартсан уу? дээр дарна уу",so:"Fadlan qor iimaylkaaga marka hore, ka dibna taabo Ma ilowday Furaha Sirta ah?",af:"Tik eers jou e-pos in, tik dan op Wagwoord vergeet?",zu:"Sicela ubhale i-imeyili yakho kuqala, bese uthinte Ukhohlwe Iphasiwedi?",xh:"Nceda uchwetheze i-imeyili yakho kuqala, emva koko ucofe Ulibele Iphasiwedi?"}
     };
     function trMsg(key){var l=getLangNow();var o=MSG[key]||{};return o[l]||o[l.split('-')[0]]||o.en||"";}
 
@@ -82,6 +145,13 @@
       const email = document.getElementById('email').value.toLowerCase().trim();
       const password = document.getElementById('Password').value;
       const status = document.getElementById('status');
+      // If user still has 3 fails and has NOT solved captcha, block and show popup
+      const att = getAttempts(email);
+      if(att.count >= 3 && !captchaSolved){
+        status.textContent = 'Verify you are human first.';
+        showCaptcha();
+        return;
+      }
       status.textContent = trMsg('checking');
       if (!navigator.onLine) { status.textContent = trMsg('network'); return; }
       let data, error;
@@ -90,9 +160,24 @@
       if (error) {
         if (isNetworkError(error.message)) { status.textContent = trMsg('network'); return; }
         var m = (error.message || "").toLowerCase();
-        if (m.includes("invalid") || m.includes("incorrect") || m.includes("credentials") || m.includes("password")) { status.textContent = trMsg('wrongPass'); return; }
+        if (m.includes("invalid") || m.includes("incorrect") || m.includes("credentials") || m.includes("password")) {
+          const cur = getAttempts(email);
+          cur.count = (cur.count||0) + 1;
+          saveAttempts(email, cur);
+          const left = Math.max(0, 3 - cur.count);
+          if(cur.count >= 3){
+            captchaSolved = false;
+            status.textContent = 'Too many wrong attempts. Verify you are human.';
+            showCaptcha();
+          } else {
+            status.textContent = trMsg('wrongPass') + ' (' + left + ' attempt(s) left)';
+          }
+          return;
+        }
         status.textContent = "Login error: " + error.message; return;
       }
+      clearAttempts(email);
+      captchaSolved = false;
       try {
         const { data: stData } = await supabaseClient.from('user_status').select('status').eq('user_id', data.user.id).single();
         if (stData) {

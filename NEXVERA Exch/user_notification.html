@@ -177,11 +177,13 @@ function timeAgo(dateObj){
     return months + " " + T("monthsAgo");
   }catch(e){ return ""; }
 }
-function iconFor(type){
+function iconFor(type, title){
+  var t = String(title||"").toLowerCase();
+  if(t.indexOf("bonus") !== -1 || t.indexOf("reward") !== -1 || t.indexOf("signup") !== -1 || t.indexOf("sign up") !== -1) return ["purple","🎁"];
   if(type === "success") return ["green","✅"];
-  if(type === "gold" || type === "reward") return ["gold","🎉"];
+  if(type === "gold") return ["gold","🎉"];
+  if(type === "bonus" || type === "promo" || type === "gift") return ["purple","🎁"];
   if(type === "warning") return ["red","⚠️"];
-  if(type === "promo") return ["purple","🎁"];
   return ["blue","🔔"];
 }
 
@@ -203,8 +205,6 @@ async function loadAll(){
     }catch(e){}
   }
   if(!signupDate) signupDate = new Date();
-
-  // First fetch admin notifs, so we know if Bonus already exists from admin
   var adminNotifs = [];
   var myUserId = null;
   try{
@@ -215,26 +215,22 @@ async function loadAll(){
     var res = await supabaseClient.from("notifications").select("*").order("created_at", { ascending: false });
     if(res && res.data) adminNotifs = res.data.filter(function(n){ return !(n.user_id && n.user_id !== myUserId); });
   }catch(e){}
-
   var hasAdminBonus = false;
   adminNotifs.forEach(function(n){ if(norm(n.title) === "user bonus" || norm(n.title) === "new user bonus" || norm(n.title) === "signup bonus") hasAdminBonus = true; });
-
   var html = "";
   try{
     html += '<div class="notif unread"><div class="icon gold">🎉</div><div class="content"><h4>' + T("welcome") + '</h4><p>' + T("welcomeMsg") + '</p><p style="color:#f59e0b;font-weight:700;margin-top:8px;font-size:12px;">' + T("createdOn") + ' ' + formatDate(signupDate) + '</p></div><div class="time">' + timeAgo(signupDate) + '</div><div class="dot"></div></div>';
   }catch(e){
     html += '<div class="notif unread"><div class="icon gold">🎉</div><div class="content"><h4>Welcome to NEXVERA!</h4><p>Your account has been successfully created.</p></div><div class="time"></div><div class="dot"></div></div>';
   }
-  // Built-in Bonus - ONLY if admin did NOT already send one, to stop 3x duplicate
   if(!hasAdminBonus){
     try{
-      html += '<div class="notif unread"><div class="icon gold">🎁</div><div class="content"><h4>' + T("bonusTitle") + '</h4><p>' + T("bonusMsg") + '</p></div><div class="time">' + timeAgo(signupDate) + '</div><div class="dot"></div></div>';
+      html += '<div class="notif unread"><div class="icon purple">🎁</div><div class="content"><h4>' + T("bonusTitle") + '</h4><p>' + T("bonusMsg") + '</p></div><div class="time">' + timeAgo(signupDate) + '</div><div class="dot"></div></div>';
     }catch(e){}
   }
-
   adminNotifs.forEach(function(n){
     try{
-      var ic = iconFor(n.type);
+      var ic = iconFor(n.type, n.title);
       var d = new Date(n.created_at);
       var title = trAdmin(n.title);
       var msg = trAdminMsg(n.message);
@@ -242,7 +238,6 @@ async function loadAll(){
       html += '<div class="notif unread"><div class="icon ' + ic[0] + '">' + ic[1] + '</div><div class="content"><h4>' + title + '</h4><p>' + msg + '</p></div><div class="time">' + timeAgo(d) + '</div><div class="dot"></div></div>';
     }catch(e){}
   });
-
   list.innerHTML = html;
 }
 applyStatic();
