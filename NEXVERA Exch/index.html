@@ -47,6 +47,16 @@
   .lang-opt.active small{color:#000;}
   .lang-no{padding:14px;text-align:center;color:#64748b;font-size:13px;display:none;}
 </style>
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+window.OneSignalDeferred = window.OneSignalDeferred || [];
+OneSignalDeferred.push(async function(OneSignal) {
+  await OneSignal.init({
+    appId: "b3f3bf26-0c39-490f-acff-f4a8547e74e3",
+    allowLocalhostAsSecureOrigin: true,
+  });
+});
+</script>
 </head>
 <body>
   <div class="container">
