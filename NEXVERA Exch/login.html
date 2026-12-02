@@ -49,6 +49,18 @@
   .captchaRefresh{background:none;border:none;color:#94a3b8;font-size:12px;cursor:pointer;margin-top:10px;text-decoration:underline}
   #captchaError{color:#ef4444;font-size:13px;min-height:18px;margin-bottom:6px}
 </style>
+
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(async function(OneSignal) {
+    await OneSignal.init({
+      appId: "b3f3bf26-0c39-490f-acff-f4a8547e74e3",
+      allowLocalhostAsSecureOrigin: true,
+    });
+  });
+</script>
+
 </head>
 <body>
   <div class="container">
